@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { AppSettings, McpServer, SpendAnalytics, SystemStatus, TierConfig } from "../types";
+import type { AppSettings, Automation, McpServer, Snippet, SpendAnalytics, SystemStatus, TierConfig } from "../types";
 
-export type SettingsTab = "general" | "analytics" | "mcp" | "users";
+export type SettingsTab = "general" | "analytics" | "mcp" | "automations" | "users";
 
 interface Props {
   open: boolean;
@@ -47,6 +47,17 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
   const [mcpUrl, setMcpUrl] = useState("");
   const [mcpKey, setMcpKey] = useState("");
   const [mcpBusy, setMcpBusy] = useState(false);
+
+  const [automations, setAutomations] = useState<Automation[]>([]);
+  const [autoName, setAutoName] = useState("");
+  const [autoPrompt, setAutoPrompt] = useState("");
+  const [autoHours, setAutoHours] = useState("24");
+  const [snippets, setSnippets] = useState<Snippet[]>([]);
+  const [snipCmd, setSnipCmd] = useState("");
+  const [snipLabel, setSnipLabel] = useState("");
+  const [snipPrompt, setSnipPrompt] = useState("");
+  const [backupCount, setBackupCount] = useState(0);
+
   const [users, setUsers] = useState<{ id: string; username: string; role: string; created_at: string }[]>([]);
   const [newUsername, setNewUsername] = useState("");
   const [newUserPass, setNewUserPass] = useState("");
@@ -79,6 +90,13 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
   useEffect(() => {
     if (!open || tab !== "mcp") return;
     api.listMcpServers().then(setMcpServers).catch(() => {});
+  }, [open, tab]);
+
+  useEffect(() => {
+    if (!open || tab !== "automations") return;
+    api.listAutomations().then(setAutomations).catch(() => {});
+    api.listSnippets().then(setSnippets).catch(() => {});
+    api.exportBackup().then((b) => setBackupCount((b.sqlite_backups || []).length)).catch(() => {});
   }, [open, tab]);
 
   useEffect(() => {
@@ -171,6 +189,14 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
               }`}
             >
               MCP
+            </button>
+            <button
+              onClick={() => setTab("automations")}
+              className={`flex-1 py-1 rounded-md font-medium transition-colors ${
+                tab === "automations" ? "bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)]" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+              }`}
+            >
+              Auto &amp; Data
             </button>
             {isAdmin && (
               <button
@@ -523,6 +549,211 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
                     </div>
                   ))
                 )}
+              </div>
+            </div>
+          ) : tab === "automations" ? (
+            <div className="space-y-5">
+              <div className="space-y-2.5">
+                <div className="font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Scheduled Automations</div>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!autoName.trim() || !autoPrompt.trim()) return;
+                    const created = await api.createAutomation(autoName.trim(), autoPrompt.trim(), "auto", Number(autoHours) || 24);
+                    setAutomations((prev) => [...prev, created]);
+                    setAutoName("");
+                    setAutoPrompt("");
+                    onToast("Automation scheduled");
+                  }}
+                  className="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-2"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      placeholder="Name (e.g. Daily Brief)"
+                      value={autoName}
+                      onChange={(e) => setAutoName(e.target.value)}
+                      className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] focus:outline-none focus:border-[var(--primary)]"
+                    />
+                    <input
+                      type="number"
+                      min="1"
+                      max="720"
+                      value={autoHours}
+                      onChange={(e) => setAutoHours(e.target.value)}
+                      placeholder="Hours"
+                      title="Run every N hours"
+                      className="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-mono focus:outline-none focus:border-[var(--primary)]"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      placeholder="Prompt to run on schedule..."
+                      value={autoPrompt}
+                      onChange={(e) => setAutoPrompt(e.target.value)}
+                      className="flex-1 px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] focus:outline-none focus:border-[var(--primary)]"
+                    />
+                    <button type="submit" className="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold">
+                      Add
+                    </button>
+                  </div>
+                </form>
+
+                {automations.map((a) => (
+                  <div key={a.id} className="p-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold flex items-center gap-2">
+                        <span>{a.name}</span>
+                        <span className="font-mono text-[10px] text-[var(--muted-foreground)]">every {a.interval_hours}h</span>
+                      </div>
+                      <div className="text-[11px] text-[var(--muted-foreground)] truncate">{a.prompt}</div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        onClick={async () => {
+                          onToast(`Running ${a.name}...`);
+                          await api.runAutomationNow(a.id);
+                          onToast("Automation completed — check sidebar");
+                        }}
+                        className="px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)]"
+                      >
+                        Run
+                      </button>
+                      <button
+                        onClick={async () => {
+                          const u = await api.toggleAutomation(a.id, !a.enabled);
+                          setAutomations((prev) => prev.map((x) => (x.id === a.id ? u : x)));
+                        }}
+                        className="px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)]"
+                      >
+                        {a.enabled ? "Pause" : "Resume"}
+                      </button>
+                      <button
+                        onClick={async () => {
+                          await api.deleteAutomation(a.id);
+                          setAutomations((prev) => prev.filter((x) => x.id !== a.id));
+                        }}
+                        className="px-2 py-1 rounded hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--error)]"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Custom / Slash Snippets</div>
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!snipCmd.trim() || !snipPrompt.trim()) return;
+                    const s = await api.saveSnippet(snipCmd.trim(), snipLabel.trim() || snipCmd.trim(), snipPrompt.trim());
+                    setSnippets((prev) => [...prev.filter((x) => x.command !== s.command), s]);
+                    setSnipCmd("");
+                    setSnipLabel("");
+                    setSnipPrompt("");
+                    onToast(`Saved /${s.command}`);
+                  }}
+                  className="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-2"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      placeholder="/command (e.g. standup)"
+                      value={snipCmd}
+                      onChange={(e) => setSnipCmd(e.target.value)}
+                      className="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-mono focus:outline-none focus:border-[var(--primary)]"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Short label"
+                      value={snipLabel}
+                      onChange={(e) => setSnipLabel(e.target.value)}
+                      className="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] focus:outline-none focus:border-[var(--primary)]"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      placeholder="Expanded prompt text..."
+                      value={snipPrompt}
+                      onChange={(e) => setSnipPrompt(e.target.value)}
+                      className="flex-1 px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] focus:outline-none focus:border-[var(--primary)]"
+                    />
+                    <button type="submit" className="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold">
+                      Save
+                    </button>
+                  </div>
+                </form>
+
+                <div className="space-y-1.5">
+                  {snippets.map((s) => (
+                    <div key={s.command} className="px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--background)] flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-mono text-[var(--primary)] font-semibold">/{s.command}</span>{" "}
+                        <span className="text-[var(--muted-foreground)]">· {s.label}</span>
+                      </div>
+                      <button
+                        onClick={async () => {
+                          await api.deleteSnippet(s.command);
+                          setSnippets((prev) => prev.filter((x) => x.command !== s.command));
+                        }}
+                        className="text-[var(--muted-foreground)] hover:text-[var(--error)]"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="font-semibold">Backup &amp; Restore</div>
+                    <div className="text-[var(--muted-foreground)]">{backupCount} nightly SQLite snapshots stored in /data/backups/</div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={async () => {
+                      const data = await api.exportBackup();
+                      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = `loom-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                      onToast("Backup exported");
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--secondary)] font-medium"
+                  >
+                    Export JSON
+                  </button>
+                  <label className="px-3 py-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--secondary)] font-medium cursor-pointer">
+                    Import JSON
+                    <input
+                      type="file"
+                      accept="application/json"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          const parsed = JSON.parse(await file.text());
+                          const res = await api.importBackup(parsed);
+                          onToast(`Restored backup (${res.imported_memories} new memories)`);
+                        } catch (err: any) {
+                          onToast(err.message || "Invalid backup file");
+                        }
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                </div>
               </div>
             </div>
           ) : tab === "users" ? (

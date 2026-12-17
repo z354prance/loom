@@ -1,5 +1,6 @@
-import { useRef, useState } from "react";
-import type { Attachment, ModeId } from "../types";
+import { useEffect, useRef, useState } from "react";
+import { api } from "../api";
+import type { Attachment, ModeId, Snippet } from "../types";
 
 const MODES: { id: ModeId; label: string }[] = [
   { id: "auto", label: "Auto" },
@@ -24,7 +25,50 @@ export function Composer({ mode, sending, onModeChange, onSend, onStop, onUpload
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [snippets, setSnippets] = useState<Snippet[]>([]);
+  const [recording, setRecording] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const recRef = useRef<any>(null);
+
+  useEffect(() => {
+    api.listSnippets().then(setSnippets).catch(() => {});
+  }, []);
+
+  const slashQuery = text.startsWith("/") && !text.includes("\n") && !text.includes(" ") ? text.slice(1).toLowerCase() : null;
+  const matchingSnippets =
+    slashQuery !== null
+      ? snippets.filter((s) => s.command.toLowerCase().startsWith(slashQuery) || s.label.toLowerCase().includes(slashQuery))
+      : [];
+
+  function toggleVoice() {
+    if (recording && recRef.current) {
+      recRef.current.stop();
+      setRecording(false);
+      return;
+    }
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) return;
+    const rec = new SpeechRec();
+    rec.continuous = false;
+    rec.interimResults = false;
+    rec.lang = "en-US";
+    rec.onresult = (ev: any) => {
+      const transcript = Array.from(ev.results || [])
+        .map((r: any) => r[0]?.transcript || "")
+        .join(" ")
+        .trim();
+      if (transcript) {
+        setText((prev) => (prev ? `${prev.trim()} ${transcript}` : transcript));
+      }
+    };
+    rec.onerror = () => setRecording(false);
+    rec.onend = () => setRecording(false);
+    recRef.current = rec;
+    setRecording(true);
+    rec.start();
+  }
+
+  const hasSpeech = typeof window !== "undefined" && Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
 
   async function handleFiles(files: FileList | File[]) {
     const list = Array.from(files);
@@ -67,10 +111,25 @@ export function Composer({ mode, sending, onModeChange, onSend, onStop, onUpload
             handleFiles(e.dataTransfer.files);
           }
         }}
-        className={`max-w-2xl mx-auto rounded-2xl border bg-[var(--card)] p-3 space-y-2.5 bevel-panel composer-focus transition-all ${
+        className={`max-w-2xl mx-auto rounded-2xl border bg-[var(--card)] p-3 space-y-2.5 bevel-panel composer-focus transition-all relative ${
           dragging ? "border-[var(--primary)] ring-1 ring-[var(--primary)]" : "border-[var(--border)]"
         }`}
       >
+        {matchingSnippets.length > 0 && (
+          <div className="absolute bottom-full left-0 right-0 mb-2 rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-xl p-1.5 space-y-0.5 z-20 max-h-48 overflow-y-auto">
+            {matchingSnippets.map((s) => (
+              <button
+                key={s.command}
+                type="button"
+                onClick={() => setText(`${s.prompt} `)}
+                className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--secondary)] text-left flex items-center justify-between gap-3 text-xs"
+              >
+                <span className="font-mono text-[var(--primary)] font-semibold">/{s.command}</span>
+                <span className="text-[var(--muted-foreground)] truncate flex-1">{s.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {(attachments.length > 0 || uploading) && (
           <div className="flex flex-wrap items-center gap-2 pb-1">
             {attachments.map((att, idx) => (
@@ -166,6 +225,23 @@ export function Composer({ mode, sending, onModeChange, onSend, onStop, onUpload
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
               </svg>
             </button>
+            {hasSpeech && (
+              <button
+                type="button"
+                onClick={toggleVoice}
+                title={recording ? "Stop voice dictation" : "Voice input"}
+                className={`p-1.5 rounded-lg transition-colors ${
+                  recording
+                    ? "bg-[var(--error)]/20 text-[var(--error)] animate-pulse"
+                    : "hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                }`}
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" />
+                </svg>
+              </button>
+            )}
             {sending ? (
               <button
                 onClick={onStop}

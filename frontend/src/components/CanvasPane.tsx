@@ -20,6 +20,7 @@ interface GitSummary {
 
 export function CanvasPane({ open, taskId, canvasJson, onClose, onToast }: Props) {
   const [tab, setTab] = useState<"preview" | "files" | "git">("preview");
+  const [fullscreen, setFullscreen] = useState(false);
   const [files, setFiles] = useState<{ path: string; size: number }[]>([]);
   const [selectedFile, setSelectedFile] = useState<{ path: string; content: string } | null>(null);
   const [loadingFiles, setLoadingFiles] = useState(false);
@@ -86,9 +87,35 @@ export function CanvasPane({ open, taskId, canvasJson, onClose, onToast }: Props
       ? "Generated Image"
       : data.title || "Preview";
 
+  function downloadPreview() {
+    if (data.type === "image" && data.file) {
+      const a = document.createElement("a");
+      a.href = `/api/media/${data.file}`;
+      a.download = data.file;
+      a.click();
+      return;
+    }
+    const content = data.content || data.diff || data.output || "";
+    if (!content) return;
+    const ext = data.type === "html" ? "html" : data.type === "mermaid" ? "mmd" : "txt";
+    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `loom-canvas.${ext}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
-    <aside className="w-full md:w-[430px] lg:w-[470px] shrink-0 p-2.5 md:pl-0 flex flex-col min-h-0 z-10 md:relative absolute inset-y-0 right-0">
-      <div className="flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)] bevel-panel flex flex-col min-h-0 overflow-hidden">
+    <aside
+      className={
+        fullscreen
+          ? "fixed inset-3 z-50 flex flex-col min-h-0"
+          : "w-full md:w-[430px] lg:w-[470px] shrink-0 p-2.5 md:pl-0 flex flex-col min-h-0 z-10 md:relative absolute inset-y-0 right-0"
+      }
+    >
+      <div className="flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)] bevel-panel flex flex-col min-h-0 overflow-hidden shadow-2xl">
         <div className="shrink-0 px-3 py-2 border-b border-[var(--border)] flex items-center justify-between gap-2 bg-[var(--background)]/60">
           <div className="flex items-center gap-1 min-w-0">
             <button
@@ -116,11 +143,33 @@ export function CanvasPane({ open, taskId, canvasJson, onClose, onToast }: Props
               Git
             </button>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-md hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] shrink-0">
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {tab === "preview" && data.type !== "none" && (
+              <button
+                onClick={downloadPreview}
+                title="Download preview"
+                className="p-1.5 rounded-md hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3" />
+                </svg>
+              </button>
+            )}
+            <button
+              onClick={() => setFullscreen((v) => !v)}
+              title={fullscreen ? "Exit fullscreen" : "Fullscreen Canvas"}
+              className="p-1.5 rounded-md hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d={fullscreen ? "M9 9L4 4m0 0v5m0-5h5m6 10l5 5m0 0v-5m0 5h-5" : "M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"} />
+              </svg>
+            </button>
+            <button onClick={onClose} className="p-1.5 rounded-md hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-3 text-xs">
@@ -359,6 +408,13 @@ export function CanvasPane({ open, taskId, canvasJson, onClose, onToast }: Props
             </div>
           ) : data.type === "html" ? (
             <iframe title={data.title || "Preview"} srcDoc={data.content || ""} sandbox="allow-scripts" className="w-full h-full min-h-[360px] rounded-lg border border-[var(--border)] bg-white" />
+          ) : data.type === "mermaid" || (data.content && String(data.content).trim().startsWith("```mermaid")) ? (
+            <iframe
+              title={data.title || "Mermaid"}
+              srcDoc={`<!doctype html><html><head><style>body{margin:0;padding:14px;background:#0d0f13;color:#e5e7eb;display:flex;justify-content:center}</style><script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';mermaid.initialize({startOnLoad:true,theme:'dark'});</script></head><body><pre class="mermaid">${String(data.content || "").replace(/```mermaid|```/g, "")}</pre></body></html>`}
+              sandbox="allow-scripts"
+              className="w-full h-full min-h-[360px] rounded-lg border border-[var(--border)] bg-[#0d0f13]"
+            />
           ) : data.content ? (
             <pre className="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] font-mono overflow-x-auto whitespace-pre-wrap">{data.content}</pre>
           ) : (

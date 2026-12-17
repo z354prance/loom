@@ -9,6 +9,7 @@ DB_PATH = DATA_DIR / "loom.db"
 PROJECTS_DIR = DATA_DIR / "projects"
 WORKSPACES_DIR = DATA_DIR / "workspaces"
 MEDIA_DIR = DATA_DIR / "media"
+BACKUPS_DIR = DATA_DIR / "backups"
 
 STATIC_DIR = Path(os.getenv("LOOM_STATIC_DIR", str(BASE_DIR / "frontend" / "dist")))
 
@@ -48,6 +49,14 @@ DEFAULT_TIERS = {
     },
 }
 
+DEFAULT_SNIPPETS = [
+    {"command": "review", "label": "Code Review", "prompt": "Review this code for bugs, edge cases, security issues, and clarity:"},
+    {"command": "summarize", "label": "Crisp Summary", "prompt": "Summarize the key points, decisions, and action items in bullet form:"},
+    {"command": "fix", "label": "Debug & Fix", "prompt": "Diagnose the root cause of this error and provide the cleanest minimal fix:"},
+    {"command": "explain", "label": "Plain English", "prompt": "Explain how this works step-by-step in plain English:"},
+    {"command": "docker", "label": "Unraid / Docker", "prompt": "Check this Docker/Unraid setup for networking, volume permissions, and reliability:"},
+]
+
 DEFAULT_SETTINGS = {
     "openrouter_api_key": DEFAULT_OPENROUTER_KEY,
     "local_url": DEFAULT_OLLAMA_URL,
@@ -59,6 +68,9 @@ DEFAULT_SETTINGS = {
     "tiers": DEFAULT_TIERS,
     "image_director_enabled": True,
     "mcp_servers": [],
+    "snippets": DEFAULT_SNIPPETS,
+    "automations": [],
+    "last_db_backup": None,
     "smart_nudge_dismissed": False,
     "last_catalog_sync": None,
 }
@@ -66,5 +78,5 @@ DEFAULT_SETTINGS = {
 
 def ensure_directories() -> None:
     """Create persistent data directories on startup."""
-    for d in (DATA_DIR, PROJECTS_DIR, WORKSPACES_DIR, MEDIA_DIR):
+    for d in (DATA_DIR, PROJECTS_DIR, WORKSPACES_DIR, MEDIA_DIR, BACKUPS_DIR):
         d.mkdir(parents=True, exist_ok=True)

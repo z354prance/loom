@@ -13,6 +13,7 @@ from .config import MEDIA_DIR, STATIC_DIR, ensure_directories
 from .db import get_all_settings, init_db
 from .providers import openrouter
 from .routes import auth_routes, chat_routes, memory_routes, system_routes
+from .services import scheduler
 from .tools.media import ACTIVE_PREVIEW_PORTS
 
 
@@ -41,10 +42,12 @@ async def lifespan(app: FastAPI):
     ensure_directories()
     init_db()
     bg_task = asyncio.create_task(_nightly_catalog_loop())
+    sched_task = asyncio.create_task(scheduler.scheduler_loop())
     try:
         yield
     finally:
         bg_task.cancel()
+        sched_task.cancel()
 
 
 app = FastAPI(title="Loom", version="1.0.0", lifespan=lifespan)

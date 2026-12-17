@@ -13,11 +13,18 @@ function extractText(node: ReactNode): string {
   return "";
 }
 
+function buildMermaidHtml(diagram: string): string {
+  const escaped = diagram.replace(/<\/script>/gi, "<\\/script>");
+  return `<!doctype html><html><head><style>body{margin:0;padding:12px;background:#0d0f13;color:#e5e7eb;display:flex;justify-content:center;font-family:sans-serif}</style><script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';mermaid.initialize({startOnLoad:true,theme:'dark'});</script></head><body><pre class="mermaid">${escaped}</pre></body></html>`;
+}
+
 function CodeBlock({ className, children }: { className?: string; children: ReactNode }) {
   const [copied, setCopied] = useState(false);
+  const [showRaw, setShowRaw] = useState(false);
   const langMatch = /language-([\w-]+)/.exec(className || "");
   const lang = langMatch ? langMatch[1] : "code";
   const text = extractText(children).replace(/\n$/, "");
+  const isMermaid = lang.toLowerCase() === "mermaid";
 
   function copy() {
     navigator.clipboard?.writeText(text);
@@ -29,16 +36,30 @@ function CodeBlock({ className, children }: { className?: string; children: Reac
     <div className="my-2.5 rounded-xl border border-[var(--border)] bg-[var(--background)] overflow-hidden">
       <div className="px-3 py-1.5 border-b border-[var(--border)] bg-[var(--card)] flex items-center justify-between text-xs">
         <span className="font-mono text-[var(--muted-foreground)]">{lang}</span>
-        <button
-          onClick={copy}
-          className="px-2 py-0.5 rounded hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] font-medium transition-colors"
-        >
-          {copied ? "Copied" : "Copy"}
-        </button>
+        <div className="flex items-center gap-1.5">
+          {isMermaid && (
+            <button
+              onClick={() => setShowRaw((v) => !v)}
+              className="px-2 py-0.5 rounded hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] font-medium transition-colors"
+            >
+              {showRaw ? "Diagram" : "Code"}
+            </button>
+          )}
+          <button
+            onClick={copy}
+            className="px-2 py-0.5 rounded hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] font-medium transition-colors"
+          >
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </div>
       </div>
-      <pre className="p-3 overflow-x-auto text-xs font-mono leading-relaxed">
-        <code className={className}>{children}</code>
-      </pre>
+      {isMermaid && !showRaw ? (
+        <iframe title="Mermaid Diagram" srcDoc={buildMermaidHtml(text)} sandbox="allow-scripts" className="w-full h-64 bg-[#0d0f13]" />
+      ) : (
+        <pre className="p-3 overflow-x-auto text-xs font-mono leading-relaxed">
+          <code className={className}>{children}</code>
+        </pre>
+      )}
     </div>
   );
 }

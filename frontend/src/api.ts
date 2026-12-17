@@ -1,4 +1,15 @@
-import type { AppSettings, Attachment, McpServer, MemoryCard, Project, SpendAnalytics, SystemStatus, Task } from "./types";
+import type {
+  AppSettings,
+  Attachment,
+  Automation,
+  McpServer,
+  MemoryCard,
+  Project,
+  Snippet,
+  SpendAnalytics,
+  SystemStatus,
+  Task
+} from "./types";
 
 async function req<T>(url: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {
@@ -50,6 +61,30 @@ export const api = {
   toggleMcpServer: (id: string, enabled: boolean) =>
     req<McpServer>(`/api/mcp/servers/${id}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
   deleteMcpServer: (id: string) => req<{ ok: boolean }>(`/api/mcp/servers/${id}`, { method: "DELETE" }),
+
+  listSnippets: () => req<Snippet[]>("/api/snippets"),
+  saveSnippet: (command: string, label: string, prompt: string) =>
+    req<Snippet>("/api/snippets", { method: "POST", body: JSON.stringify({ command, label, prompt }) }),
+  deleteSnippet: (command: string) =>
+    req<{ ok: boolean }>(`/api/snippets/${encodeURIComponent(command)}`, { method: "DELETE" }),
+
+  listAutomations: () => req<Automation[]>("/api/automations"),
+  createAutomation: (name: string, prompt: string, mode = "auto", interval_hours = 24) =>
+    req<Automation>("/api/automations", {
+      method: "POST",
+      body: JSON.stringify({ name, prompt, mode, interval_hours })
+    }),
+  toggleAutomation: (id: string, enabled: boolean) =>
+    req<Automation>(`/api/automations/${id}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
+  runAutomationNow: (id: string) => req<{ ok: boolean; task_id: string }>(`/api/automations/${id}/run`, { method: "POST" }),
+  deleteAutomation: (id: string) => req<{ ok: boolean }>(`/api/automations/${id}`, { method: "DELETE" }),
+
+  exportBackup: () => req<any>("/api/backup/export"),
+  importBackup: (payload: Record<string, unknown>) =>
+    req<{ ok: boolean; imported_memories: number }>("/api/backup/import", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
 
   listProjects: () => req<Project[]>("/api/projects"),
   createProject: (name: string, repo_url = "") =>

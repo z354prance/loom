@@ -8,9 +8,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from .. import auth
+from ..config import BACKUPS_DIR
 from ..db import get_all_settings, get_db, set_setting
 from ..providers import local_m4, openrouter
-from ..services import mcp_client
+from ..services import mcp_client, memory, scheduler
 
 router = APIRouter(prefix="/api", tags=["system"])
 
@@ -36,6 +37,31 @@ class McpServerCreate(BaseModel):
 
 class McpServerPatch(BaseModel):
     enabled: bool | None = None
+
+
+class SnippetPayload(BaseModel):
+    command: str
+    label: str
+    prompt: str
+
+
+class AutomationCreate(BaseModel):
+    name: str
+    prompt: str
+    mode: str = "auto"
+    interval_hours: int = 24
+
+
+class AutomationPatch(BaseModel):
+    enabled: bool | None = None
+
+
+class BackupImportPayload(BaseModel):
+    user_profile: str | None = None
+    memories: list[dict[str, Any]] | None = None
+    snippets: list[dict[str, Any]] | None = None
+    automations: list[dict[str, Any]] | None = None
+    settings: dict[str, Any] | None = None
 
 
 @router.get("/status")
@@ -308,3 +334,147 @@ def delete_mcp_server(server_id: str, user: dict = Depends(auth.get_current_user
         raise HTTPException(status_code=404, detail="MCP server not found")
     set_setting("mcp_servers", updated)
     return {"ok": True}
+
+
+@router.get("/snippets")
+def list_snippets(user: dict = Depends(auth.get_current_user)):
+    return get_all_settings().get("snippets") or []
+
+
+@router.post("/snippets")
+def upsert_snippet(payload: SnippetPayload, user: dict = Depends(auth.get_current_user)):
+    cmd = payload.command.strip().lstrip("/").lower()
+    if not cmd or not payload.prompt.strip():
+        raise HTTPException(status_code=400, detail="Command and prompt are required")
+    snippets = [s for s in (get_all_settings().get("snippets") or []) if s.get("command") != cmd]
+    item = {"command": cmd, "label": payload.label.strip() or cmd, "prompt": payload.prompt.strip()}
+    snippets.append(item)
+    set_setting("snippets", snippets)
+    return item
+
+
+@router.delete("/snippets/{command}")
+def delete_snippet(command: str, user: dict = Depends(auth.get_current_user)):
+    cmd = command.strip().lstrip("/").lower()
+    snippets = list(get_all_settings().get("snippets") or [])
+    updated = [s for s in snippets if s.get("command") != cmd]
+    if len(updated) == len(snippets):
+        raise HTTPException(status_code=404, detail="Snippet not found")
+    set_setting("snippets", updated)
+    return {"ok": True}
+
+
+@router.get("/automations")
+def list_automations(user: dict = Depends(auth.get_current_user)):
+    return get_all_settings().get("automations") or []
+
+
+@router.post("/automations")
+def create_automation(payload: AutomationCreate, user: dict = Depends(auth.get_current_user)):
+    if not payload.name.strip() or not payload.prompt.strip():
+        raise HTTPException(status_code=400, detail="Name and prompt are required")
+    item = {
+        "id": str(uuid.uuid4())[:8],
+        "user_id": user["id"],
+        "name": payload.name.strip(),
+        "prompt": payload.prompt.strip(),
+        "mode": payload.mode,
+        "interval_hours": max(1, min(int(payload.interval_hours), 720)),
+        "enabled": True,
+        "last_run_at": None,
+        "last_task_id": None,
+    }
+    automations = list(get_all_settings().get("automations") or [])
+    automations.append(item)
+    set_setting("automations", automations)
+    return item
+
+
+@router.patch("/automations/{auto_id}")
+def patch_automation(auto_id: str, payload: AutomationPatch, user: dict = Depends(auth.get_current_user)):
+    automations = list(get_all_settings().get("automations") or [])
+    for a in automations:
+        if a.get("id") == auto_id:
+            if payload.enabled is not None:
+                a["enabled"] = payload.enabled
+            set_setting("automations", automations)
+            return a
+    raise HTTPException(status_code=404, detail="Automation not found")
+
+
+@router.post("/automations/{auto_id}/run")
+async def run_automation_now(auto_id: str, user: dict = Depends(auth.get_current_user)):
+    automations = list(get_all_settings().get("automations") or [])
+    for a in automations:
+        if a.get("id") == auto_id:
+            task_id = await scheduler.run_automation(a)
+            return {"ok": True, "task_id": task_id}
+    raise HTTPException(status_code=404, detail="Automation not found")
+
+
+@router.delete("/automations/{auto_id}")
+def delete_automation(auto_id: str, user: dict = Depends(auth.get_current_user)):
+    automations = list(get_all_settings().get("automations") or [])
+    updated = [a for a in automations if a.get("id") != auto_id]
+    if len(updated) == len(automations):
+        raise HTTPException(status_code=404, detail="Automation not found")
+    set_setting("automations", updated)
+    return {"ok": True}
+
+
+@router.get("/backup/export")
+def export_backup(user: dict = Depends(auth.get_current_user)):
+    settings = get_all_settings()
+    with get_db() as conn:
+        mems = conn.execute(
+            "SELECT category, content, project_id, confidence, created_at FROM memories WHERE user_id = ?",
+            (user["id"],),
+        ).fetchall()
+    backups = sorted(p.name for p in BACKUPS_DIR.glob("loom-*.db")) if BACKUPS_DIR.exists() else []
+    return {
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "user_profile": user.get("user_profile", ""),
+        "memories": [dict(m) for m in mems],
+        "snippets": settings.get("snippets") or [],
+        "automations": settings.get("automations") or [],
+        "settings": {
+            "bias": settings.get("bias", 3),
+            "soft_task_cap_usd": settings.get("soft_task_cap_usd", 0.5),
+            "image_director_enabled": settings.get("image_director_enabled", True),
+            "tiers": settings.get("tiers", {}),
+        },
+        "sqlite_backups": backups,
+    }
+
+
+@router.post("/backup/import")
+async def import_backup(payload: BackupImportPayload, user: dict = Depends(auth.get_current_user)):
+    if payload.user_profile is not None:
+        with get_db() as conn:
+            conn.execute("UPDATE users SET user_profile = ? WHERE id = ?", (payload.user_profile, user["id"]))
+    imported_memories = 0
+    if payload.memories:
+        with get_db() as conn:
+            existing = {
+                r["content"]
+                for r in conn.execute("SELECT content FROM memories WHERE user_id = ?", (user["id"],)).fetchall()
+            }
+        for m in payload.memories:
+            content = str(m.get("content", "")).strip()
+            if content and content not in existing:
+                await memory.save_memory(
+                    user_id=user["id"],
+                    category=str(m.get("category", "fact")),
+                    content=content,
+                    project_id=m.get("project_id"),
+                )
+                imported_memories += 1
+    if payload.snippets is not None:
+        set_setting("snippets", payload.snippets)
+    if payload.automations is not None:
+        set_setting("automations", payload.automations)
+    if payload.settings:
+        for k in ("bias", "soft_task_cap_usd", "image_director_enabled", "tiers"):
+            if k in payload.settings:
+                set_setting(k, payload.settings[k])
+    return {"ok": True, "imported_memories": imported_memories}

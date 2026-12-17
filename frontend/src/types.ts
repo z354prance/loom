@@ -146,3 +146,20 @@ export interface McpServer {
   tools: string[];
   last_error?: string | null;
 }
+
+export interface Snippet {
+  command: string;
+  label: string;
+  prompt: string;
+}
+
+export interface Automation {
+  id: string;
+  name: string;
+  prompt: string;
+  mode: string;
+  interval_hours: number;
+  enabled: boolean;
+  last_run_at: string | null;
+  last_task_id: string | null;
+}
