@@ -1,4 +1,4 @@
-import type { AppSettings, Attachment, MemoryCard, Project, SystemStatus, Task } from "./types";
+import type { AppSettings, Attachment, MemoryCard, Project, SpendAnalytics, SystemStatus, Task } from "./types";
 
 async function req<T>(url: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {
@@ -29,6 +29,7 @@ export const api = {
   saveSettings: (patch: Record<string, unknown>) =>
     req<{ ok: boolean }>("/api/settings", { method: "PUT", body: JSON.stringify(patch) }),
   syncCatalog: () => req<{ synced_count: number; synced_at: string }>("/api/catalog/sync", { method: "POST" }),
+  analytics: () => req<SpendAnalytics>("/api/analytics"),
 
   listProjects: () => req<Project[]>("/api/projects"),
   createProject: (name: string, repo_url = "") =>

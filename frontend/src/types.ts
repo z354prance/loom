@@ -88,8 +88,32 @@ export interface SystemStatus {
     online: boolean;
     latency_ms: number | null;
     model: string;
+    available_models?: string[];
   };
   memory_count: number;
+}
+
+export interface SpendAnalytics {
+  last_7_days: {
+    date: string;
+    spend_usd: number;
+    calls: number;
+    cached_tokens: number;
+    prompt_tokens: number;
+  }[];
+  totals: {
+    total_spend_usd: number;
+    total_calls: number;
+    local_free_turns: number;
+    avg_cache_pct: number;
+    total_cached_tokens: number;
+  };
+  top_tasks: {
+    id: string;
+    title: string;
+    total_cost_usd: number;
+    route_label: string;
+  }[];
 }
 
 export interface TierConfig {

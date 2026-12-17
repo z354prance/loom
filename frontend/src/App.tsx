@@ -5,7 +5,7 @@ import { CanvasPane } from "./components/CanvasPane";
 import { ChatStream } from "./components/ChatStream";
 import { CommandPalette, type CommandItem } from "./components/CommandPalette";
 import { Composer } from "./components/Composer";
-import { SettingsModal } from "./components/SettingsModal";
+import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { TopHud } from "./components/TopHud";
 import { XrayDrawer, type XrayTab } from "./components/XrayDrawer";
@@ -38,6 +38,7 @@ export default function App() {
   const [xrayOpen, setXrayOpen] = useState(false);
   const [xrayTab, setXrayTab] = useState<XrayTab>("xray");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [cmdOpen, setCmdOpen] = useState(false);
   const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
 
@@ -224,7 +225,8 @@ export default function App() {
     { label: "Switch Mode → M4 Local ($0)", hint: "Mode", run: () => { setMode("local"); showToast("Mode: M4 Local ($0)"); } },
     { label: "Switch Mode → Frontier Code", hint: "Mode", run: () => { setMode("frontier"); showToast("Mode: Code"); } },
     { label: "Toggle Canvas", hint: "View", run: () => setCanvasOpen((v) => !v) },
-    { label: "Open Settings & Model Tiers", hint: "Settings", run: () => setSettingsOpen(true) }
+    { label: "Open Spend & Cache Savings", hint: "Analytics", run: () => { setSettingsTab("analytics"); setSettingsOpen(true); } },
+    { label: "Open Settings & Model Tiers", hint: "Settings", run: () => { setSettingsTab("general"); setSettingsOpen(true); } }
   ];
 
   return (
@@ -236,7 +238,8 @@ export default function App() {
         onToggleSidebar={() => setSidebarOpen((v) => !v)}
         onToggleCanvas={() => setCanvasOpen((v) => !v)}
         onOpenXray={() => { setXrayTab("xray"); setXrayOpen(true); }}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenAnalytics={() => { setSettingsTab("analytics"); setSettingsOpen(true); }}
+        onOpenSettings={() => { setSettingsTab("general"); setSettingsOpen(true); }}
         onOpenCmd={() => setCmdOpen(true)}
       />
 
@@ -359,6 +362,7 @@ export default function App() {
 
       <SettingsModal
         open={settingsOpen}
+        initialTab={settingsTab}
         status={status}
         onClose={() => setSettingsOpen(false)}
         onToast={showToast}

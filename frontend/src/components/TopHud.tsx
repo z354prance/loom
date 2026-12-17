@@ -8,6 +8,7 @@ interface Props {
   onToggleSidebar: () => void;
   onToggleCanvas: () => void;
   onOpenXray: () => void;
+  onOpenAnalytics: () => void;
   onOpenSettings: () => void;
   onOpenCmd: () => void;
 }
@@ -19,6 +20,7 @@ export function TopHud({
   onToggleSidebar,
   onToggleCanvas,
   onOpenXray,
+  onOpenAnalytics,
   onOpenSettings,
   onOpenCmd
 }: Props) {
@@ -61,18 +63,18 @@ export function TopHud({
 
       {/* 4-Cell Precision Cockpit Telemetry Bar */}
       <div className="hidden lg:flex items-stretch rounded-xl border border-[var(--border)] bg-[var(--background)]/80 overflow-hidden text-xs divide-x divide-[var(--border)]">
-        <div className="px-3 py-1 flex flex-col justify-center min-w-[125px]">
-          <div className="flex items-center justify-between gap-2 text-[var(--muted-foreground)]">
+        <button onClick={onOpenAnalytics} title="Open Spend & Cache Savings Dashboard" className="px-3 py-1 flex flex-col justify-center min-w-[125px] hover:bg-[var(--secondary)]/60 transition-colors text-left">
+          <div className="flex items-center justify-between gap-2 w-full text-[var(--muted-foreground)]">
             <span className="font-medium tracking-wide">CREDITS</span>
             <span className="font-mono text-[var(--success)]">{todayStr}</span>
           </div>
-          <div className="flex items-center gap-2 mt-0.5">
+          <div className="flex items-center gap-2 w-full mt-0.5">
             <span className="font-mono font-semibold tabular-nums">{balStr}</span>
             <div className="flex-1 h-1 rounded-full bg-[var(--secondary)] overflow-hidden">
               <div className="h-full bg-[var(--success)] rounded-full" style={{ width: remaining ? `${Math.min(100, (remaining / 25) * 100)}%` : "0%" }} />
             </div>
           </div>
-        </div>
+        </button>
 
         <div className="px-3 py-1 flex flex-col justify-center min-w-[120px]">
           <div className="flex items-center justify-between gap-2 text-[var(--muted-foreground)]">
