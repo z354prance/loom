@@ -164,3 +164,12 @@ export interface Automation {
   last_run_at: string | null;
   last_task_id: string | null;
 }
+
+export interface AgentProfile {
+  id: string;
+  name: string;
+  description: string;
+  mode: string;
+  tool_group: string;
+  system_prompt: string;
+}

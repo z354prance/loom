@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { Attachment, ModeId, Snippet } from "../types";
+import type { AgentProfile, Attachment, ModeId, Snippet } from "../types";
 
 const MODES: { id: ModeId; label: string }[] = [
   { id: "auto", label: "Auto" },
@@ -13,14 +13,17 @@ const MODES: { id: ModeId; label: string }[] = [
 
 interface Props {
   mode: ModeId;
+  agentId: string;
+  agents: AgentProfile[];
   sending: boolean;
   onModeChange: (m: ModeId) => void;
+  onAgentChange: (id: string) => void;
   onSend: (prompt: string, attachments: Attachment[]) => void;
   onStop: () => void;
   onUpload: (file: File) => Promise<Attachment | null>;
 }
 
-export function Composer({ mode, sending, onModeChange, onSend, onStop, onUpload }: Props) {
+export function Composer({ mode, agentId, agents, sending, onModeChange, onAgentChange, onSend, onStop, onUpload }: Props) {
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -203,6 +206,20 @@ export function Composer({ mode, sending, onModeChange, onSend, onStop, onUpload
                 {m.label}
               </button>
             ))}
+            {agents.length > 0 && (
+              <select
+                value={agentId}
+                onChange={(e) => onAgentChange(e.target.value)}
+                title="Active Agent Persona"
+                className="ml-1 px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]"
+              >
+                {agents.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0 ml-auto">

@@ -57,6 +57,41 @@ DEFAULT_SNIPPETS = [
     {"command": "docker", "label": "Unraid / Docker", "prompt": "Check this Docker/Unraid setup for networking, volume permissions, and reliability:"},
 ]
 
+DEFAULT_AGENTS = [
+    {
+        "id": "general",
+        "name": "Generalist",
+        "description": "Balanced all-rounder for chat, tools, and projects",
+        "mode": "auto",
+        "tool_group": "all",
+        "system_prompt": "",
+    },
+    {
+        "id": "coder",
+        "name": "Senior Coder",
+        "description": "Frontier coding, surgical edits, and tests",
+        "mode": "frontier",
+        "tool_group": "workspace",
+        "system_prompt": "You are a senior software engineer. Favor surgical edits, clean types, and verifying changes with tests.",
+    },
+    {
+        "id": "homelab",
+        "name": "Homelab / Unraid",
+        "description": "Docker, Unraid, ZFS, and self-hosted networking",
+        "mode": "auto",
+        "tool_group": "all",
+        "system_prompt": "You are an Unraid, Docker, ZFS, networking, and self-hosted homelab specialist. Prefer single-container solutions and clear commands.",
+    },
+    {
+        "id": "researcher",
+        "name": "Deep Researcher",
+        "description": "Web search, document analysis, and cited briefs",
+        "mode": "fast",
+        "tool_group": "web",
+        "system_prompt": "You are a thorough technical researcher. Search the web, cross-check facts, and summarize findings with clear citations.",
+    },
+]
+
 DEFAULT_SETTINGS = {
     "openrouter_api_key": DEFAULT_OPENROUTER_KEY,
     "local_url": DEFAULT_OLLAMA_URL,
@@ -69,6 +104,7 @@ DEFAULT_SETTINGS = {
     "image_director_enabled": True,
     "mcp_servers": [],
     "snippets": DEFAULT_SNIPPETS,
+    "agents": DEFAULT_AGENTS,
     "automations": [],
     "webhook_url": "",
     "last_db_backup": None,

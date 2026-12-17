@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 from ..db import get_all_settings
-from ..providers import local_m4
+from ..providers import local_m4, openrouter
 from ..services import mcp_client
 from . import media, web, workspace
 
@@ -172,12 +172,89 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "delegate_subagent",
+            "description": "Delegate a focused subtask (code audit, research, log analysis) to an isolated worker agent and get back a concise summary.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "role": {"type": "string", "description": "Short worker role, e.g. Code Auditor or Web Researcher"},
+                    "task": {"type": "string", "description": "Clear, self-contained instructions for the subagent"},
+                    "tier": {"type": "string", "enum": ["local", "fast", "frontier"], "default": "local"},
+                },
+                "required": ["role", "task"],
+            },
+        },
+    },
 ]
 
+WORKSPACE_TOOLS = {"read_file", "edit_file", "write_file", "search_code", "find_files", "run_command", "render_canvas", "delegate_subagent"}
+WEB_TOOLS = {"web_search", "fetch_url", "browse_page", "read_document", "render_canvas", "delegate_subagent"}
+SUBAGENT_READ_TOOLS = {"read_file", "search_code", "find_files", "web_search", "fetch_url", "read_document"}
 
-def get_all_tool_definitions() -> list[dict[str, Any]]:
-    """Return built-in tools plus any enabled MCP server tools."""
-    return TOOL_DEFINITIONS + mcp_client.get_cached_openai_tools()
+
+def get_all_tool_definitions(tool_group: str = "all", allow_subagents: bool = True) -> list[dict[str, Any]]:
+    """Return built-in tools (filtered by agent tool_group) plus enabled MCP server tools."""
+    if tool_group == "none":
+        return []
+    tools = list(TOOL_DEFINITIONS)
+    if tool_group == "workspace":
+        tools = [t for t in tools if t["function"]["name"] in WORKSPACE_TOOLS]
+    elif tool_group == "web":
+        tools = [t for t in tools if t["function"]["name"] in WEB_TOOLS]
+    if not allow_subagents:
+        tools = [t for t in tools if t["function"]["name"] != "delegate_subagent"]
+    if tool_group == "all":
+        tools = tools + mcp_client.get_cached_openai_tools()
+    return tools
+
+
+async def _run_subagent(role: str, task_prompt: str, tier: str, workspace_path: str) -> tuple[str, float]:
+    """Run a clean, isolated subagent turn and return (summary_text, cost_usd)."""
+    sys_msg = (
+        f"You are a focused subagent ({role}) helping Loom. "
+        "Complete the delegated task concisely and return only high-signal findings."
+    )
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": sys_msg},
+        {"role": "user", "content": task_prompt},
+    ]
+
+    if tier == "local":
+        try:
+            res = await local_m4.chat_completion(messages, max_tokens=1000, timeout=35.0)
+            return f"[Subagent: {role} · M4 Local ({res['model']}) · $0.0000]\n{res['content']}", 0.0
+        except Exception:
+            tier = "fast"
+
+    settings = get_all_settings()
+    tiers = settings.get("tiers", {})
+    tcfg = tiers.get(tier, tiers.get("fast", {}))
+    models = [tcfg.get("primary") or "google/gemini-2.5-flash", *(tcfg.get("fallbacks") or [])]
+    read_tools = [t for t in TOOL_DEFINITIONS if t["function"]["name"] in SUBAGENT_READ_TOOLS]
+
+    total_cost = 0.0
+    last_model = models[0]
+    final_text = ""
+
+    for _ in range(3):
+        res = await openrouter.chat_completion_with_failover(models=models, messages=messages, tools=read_tools, max_tokens=1400)
+        total_cost += float(res.get("cost_usd", 0.0))
+        last_model = res.get("model", last_model)
+        tool_calls = res.get("tool_calls") or []
+        if not tool_calls:
+            final_text = res.get("content", "")
+            break
+        messages.append({"role": "assistant", "content": res.get("content") or "", "tool_calls": tool_calls})
+        for tc in tool_calls:
+            fn = tc.get("function") or {}
+            t_res = await execute_tool(fn.get("name", ""), fn.get("arguments", "{}"), task_id="subagent", workspace_path=workspace_path)
+            total_cost += float(t_res.get("extra_cost", 0.0))
+            messages.append({"role": "tool", "tool_call_id": tc.get("id", "sub"), "content": t_res["llm_output"]})
+
+    return f"[Subagent: {role} · {last_model.split('/')[-1]} · ${total_cost:.4f}]\n{final_text or 'Completed.'}", total_cost
 
 
 async def execute_tool(
@@ -244,6 +321,13 @@ async def execute_tool(
     elif name == "render_canvas":
         raw_out = f"Rendered '{args['title']}' in Canvas."
         canvas_update = {"type": args["kind"], "title": args["title"], "content": args["content"]}
+    elif name == "delegate_subagent":
+        raw_out, extra_cost = await _run_subagent(
+            role=args.get("role", "Worker"),
+            task_prompt=args.get("task", ""),
+            tier=args.get("tier", "local"),
+            workspace_path=workspace_path,
+        )
     elif name.startswith("mcp__"):
         raw_out = await mcp_client.call_mcp_tool(name, args)
     else:

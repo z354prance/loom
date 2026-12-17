@@ -81,6 +81,10 @@ class LoomSmokeTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn("snippets", r.json())
 
+        r = self.client.get("/api/agents")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(any(a.get("id") == "general" for a in r.json()))
+
         r = self.client.delete(f"/api/tasks/{task_id}")
         self.assertEqual(r.status_code, 200)
 

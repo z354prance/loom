@@ -9,7 +9,7 @@ import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { TopHud } from "./components/TopHud";
 import { XrayDrawer, type XrayTab } from "./components/XrayDrawer";
-import type { Attachment, MemoryCard, Message, ModeId, Project, SystemStatus, Task, TokenBreakdown } from "./types";
+import type { AgentProfile, Attachment, MemoryCard, Message, ModeId, Project, SystemStatus, Task, TokenBreakdown } from "./types";
 
 const DEFAULT_TOKENS: TokenBreakdown = { system: 420, memories: 0, summary: 0, recent: 0 };
 
@@ -30,6 +30,8 @@ export default function App() {
   const [xrayMemories, setXrayMemories] = useState<MemoryCard[]>([]);
   const [summary, setSummary] = useState("");
   const [mode, setMode] = useState<ModeId>("auto");
+  const [agents, setAgents] = useState<AgentProfile[]>([]);
+  const [agentId, setAgentId] = useState<string>("general");
   const [sending, setSending] = useState(false);
   const [streamingText, setStreamingText] = useState("");
   const [streamingModel, setStreamingModel] = useState("");
@@ -73,12 +75,14 @@ export default function App() {
   }, []);
 
   const bootstrap = useCallback(async () => {
-    const [projs, taskList, cfg] = await Promise.all([
+    const [projs, taskList, cfg, agentList] = await Promise.all([
       api.listProjects(),
       api.listTasks(),
       api.getSettings().catch(() => null),
+      api.listAgents().catch(() => []),
       refreshStatus()
     ]);
+    setAgents(agentList);
     if (cfg && typeof cfg.soft_task_cap_usd === "number") {
       setSoftCap(cfg.soft_task_cap_usd);
     }
@@ -229,7 +233,8 @@ export default function App() {
             showToast(ev.message || "Stream error");
           }
         },
-        controller.signal
+        controller.signal,
+        agentId
       );
       await Promise.all([loadTaskDetail(activeTaskId), refreshStatus()]);
     } catch (err: any) {
@@ -422,8 +427,11 @@ export default function App() {
 
           <Composer
             mode={mode}
+            agentId={agentId}
+            agents={agents}
             sending={sending}
             onModeChange={setMode}
+            onAgentChange={setAgentId}
             onSend={handleSend}
             onStop={() => abortRef.current?.abort()}
             onUpload={async (file) => {
@@ -483,6 +491,7 @@ export default function App() {
         onToast={showToast}
         onRefreshStatus={refreshStatus}
         onCapChanged={setSoftCap}
+        onAgentsChanged={() => api.listAgents().then(setAgents).catch(() => {})}
         onLogout={async () => {
           await api.logout();
           setSettingsOpen(false);

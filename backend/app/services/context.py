@@ -15,16 +15,24 @@ def estimate_tokens(text: str) -> int:
     return max(0, (len(text) + 3) // 4) if text else 0
 
 
-def build_pinned_system_prompt(user_profile: str, workspace_path: str, project_name: str | None) -> str:
+def build_pinned_system_prompt(
+    user_profile: str,
+    workspace_path: str,
+    project_name: str | None,
+    agent_system_prompt: str = "",
+) -> str:
     """Construct the stable prompt prefix so OpenRouter prompt caching hits."""
     profile_block = user_profile.strip() or "User runs Loom on Unraid with a 24GB M4 Mac Mini on LAN."
     proj_line = f"Active Project: {project_name} ({workspace_path})" if project_name else f"Workspace: {workspace_path} (Quick Task)"
-    return (
+    base = (
         "You are Loom, a concise, highly capable all-rounder AI assistant and coding agent.\n"
         "Use surgical edits, verify code changes with tests when appropriate, and keep responses clear.\n"
         f"{proj_line}\n"
         f"User Profile: {profile_block}"
     )
+    if agent_system_prompt.strip():
+        base += f"\nAgent Role Instructions: {agent_system_prompt.strip()}"
+    return base
 
 
 async def assemble_context(
@@ -33,12 +41,14 @@ async def assemble_context(
     latest_user_prompt: str,
     project_name: str | None = None,
     multimodal_user_content: list[dict[str, Any]] | None = None,
+    agent_system_prompt: str = "",
 ) -> dict[str, Any]:
     """Assemble prompt messages + exact token breakdown for Context X-Ray."""
     system_text = build_pinned_system_prompt(
         user.get("user_profile", ""),
         task["workspace_path"],
         project_name,
+        agent_system_prompt=agent_system_prompt,
     )
 
     memories = await retrieve_relevant_memories(

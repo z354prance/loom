@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from ..db import get_db
+from ..db import get_all_settings, get_db
 from ..providers import local_m4, openrouter
 from ..tools import media, registry, web, workspace
 from . import context, memory, router
@@ -120,6 +120,18 @@ async def _post_turn_housekeeping(
         pass
 
 
+def _resolve_agent(agent_id: str | None) -> dict[str, Any]:
+    agents = get_all_settings().get("agents") or []
+    if agent_id:
+        for a in agents:
+            if a.get("id") == agent_id:
+                return a
+    for a in agents:
+        if a.get("id") == "general":
+            return a
+    return {"id": "general", "name": "Generalist", "mode": "auto", "tool_group": "all", "system_prompt": ""}
+
+
 async def run_turn(
     user: dict[str, Any],
     task: dict[str, Any],
@@ -127,6 +139,7 @@ async def run_turn(
     mode: str = "auto",
     save_user_message: bool = True,
     attachments: list[dict[str, Any]] | None = None,
+    agent_id: str | None = None,
 ) -> dict[str, Any]:
     """Execute a complete user turn and persist messages, costs, and canvas updates."""
     now = datetime.now(timezone.utc).isoformat()
@@ -155,9 +168,12 @@ async def run_turn(
                 new_title = user_prompt.strip()[:40] + ("…" if len(user_prompt.strip()) > 40 else "")
                 conn.execute("UPDATE tasks SET title = ?, updated_at = ? WHERE id = ?", (new_title, now, task_id))
 
+    selected_agent = _resolve_agent(agent_id)
+    effective_mode = selected_agent.get("mode", "auto") if mode == "auto" and selected_agent.get("mode") not in (None, "", "auto") else mode
+
     route = await router.route_prompt(
         prompt=enriched_prompt,
-        requested_mode=mode,
+        requested_mode=effective_mode,
         has_project=bool(task.get("project_id")),
         has_image_attachment=has_images,
     )
@@ -168,6 +184,7 @@ async def run_turn(
         latest_user_prompt=enriched_prompt,
         project_name=project_name,
         multimodal_user_content=multimodal_content,
+        agent_system_prompt=selected_agent.get("system_prompt", ""),
     )
 
     # Direct Image Generation Tier
@@ -252,7 +269,7 @@ async def run_turn(
         res = await openrouter.chat_completion_with_failover(
             models=route["models"],
             messages=llm_messages,
-            tools=registry.get_all_tool_definitions(),
+            tools=registry.get_all_tool_definitions(tool_group=selected_agent.get("tool_group", "all")),
         )
         last_model = res["model"]
         last_cached_pct = res["cached_pct"]
@@ -349,6 +366,7 @@ async def run_turn_stream(
     user_prompt: str,
     mode: str = "auto",
     attachments: list[dict[str, Any]] | None = None,
+    agent_id: str | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """Stream a complete turn over SSE events: status, route, delta, tool, done, error."""
     now = datetime.now(timezone.utc).isoformat()
@@ -378,10 +396,13 @@ async def run_turn_stream(
             new_title = user_prompt.strip()[:40] + ("…" if len(user_prompt.strip()) > 40 else "")
             conn.execute("UPDATE tasks SET title = ?, updated_at = ? WHERE id = ?", (new_title, now, task_id))
 
+    selected_agent = _resolve_agent(agent_id)
+    effective_mode = selected_agent.get("mode", "auto") if mode == "auto" and selected_agent.get("mode") not in (None, "", "auto") else mode
+
     yield {"type": "status", "text": "Routing & retrieving memories..."}
     route = await router.route_prompt(
         prompt=enriched_prompt,
-        requested_mode=mode,
+        requested_mode=effective_mode,
         has_project=bool(task.get("project_id")),
         has_image_attachment=has_images,
     )
@@ -391,6 +412,7 @@ async def run_turn_stream(
         latest_user_prompt=enriched_prompt,
         project_name=project_name,
         multimodal_user_content=multimodal_content,
+        agent_system_prompt=selected_agent.get("system_prompt", ""),
     )
 
     if route["tier"] == "image":
@@ -481,7 +503,7 @@ async def run_turn_stream(
         async for ev in openrouter.chat_completion_stream_with_failover(
             models=route["models"],
             messages=llm_messages,
-            tools=registry.get_all_tool_definitions(),
+            tools=registry.get_all_tool_definitions(tool_group=selected_agent.get("tool_group", "all")),
         ):
             if ev["type"] == "delta":
                 final_text_parts.append(ev["content"])

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { AppSettings, Automation, McpServer, Snippet, SpendAnalytics, SystemStatus, TierConfig } from "../types";
+import type { AgentProfile, AppSettings, Automation, McpServer, Snippet, SpendAnalytics, SystemStatus, TierConfig } from "../types";
 
-export type SettingsTab = "general" | "analytics" | "mcp" | "automations" | "users";
+export type SettingsTab = "general" | "analytics" | "mcp" | "agents" | "automations" | "users";
 
 interface Props {
   open: boolean;
@@ -13,6 +13,7 @@ interface Props {
   onToast: (msg: string) => void;
   onRefreshStatus: () => void;
   onCapChanged?: (cap: number) => void;
+  onAgentsChanged?: () => void;
   onLogout: () => void;
 }
 
@@ -24,7 +25,7 @@ const BIAS_LABELS: Record<number, string> = {
   5: "Max Quality"
 };
 
-export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onToast, onRefreshStatus, onCapChanged, onLogout }: Props) {
+export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onToast, onRefreshStatus, onCapChanged, onAgentsChanged, onLogout }: Props) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [apiKey, setApiKey] = useState("");
@@ -58,6 +59,12 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
   const [snipPrompt, setSnipPrompt] = useState("");
   const [backupCount, setBackupCount] = useState(0);
   const [webhookUrl, setWebhookUrl] = useState("");
+  const [agents, setAgents] = useState<AgentProfile[]>([]);
+  const [agName, setAgName] = useState("");
+  const [agDesc, setAgDesc] = useState("");
+  const [agMode, setAgMode] = useState("auto");
+  const [agTools, setAgTools] = useState("all");
+  const [agPrompt, setAgPrompt] = useState("");
 
   const [users, setUsers] = useState<{ id: string; username: string; role: string; created_at: string }[]>([]);
   const [newUsername, setNewUsername] = useState("");
@@ -99,6 +106,11 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
     api.listAutomations().then(setAutomations).catch(() => {});
     api.listSnippets().then(setSnippets).catch(() => {});
     api.exportBackup().then((b) => setBackupCount((b.sqlite_backups || []).length)).catch(() => {});
+  }, [open, tab]);
+
+  useEffect(() => {
+    if (!open || tab !== "agents") return;
+    api.listAgents().then(setAgents).catch(() => {});
   }, [open, tab]);
 
   useEffect(() => {
@@ -192,6 +204,14 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
               }`}
             >
               MCP
+            </button>
+            <button
+              onClick={() => setTab("agents")}
+              className={`flex-1 py-1 rounded-md font-medium transition-colors ${
+                tab === "agents" ? "bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)]" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+              }`}
+            >
+              Agents
             </button>
             <button
               onClick={() => setTab("automations")}
@@ -552,6 +572,109 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
                     </div>
                   ))
                 )}
+              </div>
+            </div>
+          ) : tab === "agents" ? (
+            <div className="space-y-4">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!agName.trim()) return;
+                  const saved = await api.saveAgent({
+                    name: agName.trim(),
+                    description: agDesc.trim(),
+                    mode: agMode,
+                    tool_group: agTools,
+                    system_prompt: agPrompt.trim()
+                  });
+                  setAgents((prev) => [...prev.filter((x) => x.id !== saved.id), saved]);
+                  setAgName("");
+                  setAgDesc("");
+                  setAgPrompt("");
+                  onAgentsChanged?.();
+                  onToast(`Saved agent "${saved.name}"`);
+                }}
+                className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-2.5"
+              >
+                <div className="font-semibold">Create Custom Agent</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Agent Name (e.g. Security Auditor)"
+                    value={agName}
+                    onChange={(e) => setAgName(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] focus:outline-none focus:border-[var(--primary)]"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Short description"
+                    value={agDesc}
+                    onChange={(e) => setAgDesc(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] focus:outline-none focus:border-[var(--primary)]"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={agMode}
+                    onChange={(e) => setAgMode(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)]"
+                  >
+                    <option value="auto">Default Mode: Auto</option>
+                    <option value="local">M4 Local ($0)</option>
+                    <option value="fast">Fast Cloud</option>
+                    <option value="frontier">Frontier / Code</option>
+                    <option value="reasoning">Deep Reasoning</option>
+                  </select>
+                  <select
+                    value={agTools}
+                    onChange={(e) => setAgTools(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)]"
+                  >
+                    <option value="all">Tools: All + MCP</option>
+                    <option value="workspace">Tools: Workspace &amp; Code</option>
+                    <option value="web">Tools: Web &amp; Docs</option>
+                    <option value="none">Tools: Chat Only</option>
+                  </select>
+                </div>
+                <textarea
+                  rows={2}
+                  placeholder="Role system prompt instructions..."
+                  value={agPrompt}
+                  onChange={(e) => setAgPrompt(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] focus:outline-none focus:border-[var(--primary)] resize-none"
+                />
+                <button type="submit" className="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold">
+                  Save Agent
+                </button>
+              </form>
+
+              <div className="space-y-2">
+                {agents.map((a) => (
+                  <div key={a.id} className="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] flex items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="font-semibold flex items-center gap-2">
+                        <span>{a.name}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono text-[10px] text-[var(--muted-foreground)]">
+                          {a.mode} · {a.tool_group}
+                        </span>
+                      </div>
+                      {a.description && <div className="text-[11px] text-[var(--muted-foreground)]">{a.description}</div>}
+                    </div>
+                    {a.id !== "general" && (
+                      <button
+                        onClick={async () => {
+                          await api.deleteAgent(a.id);
+                          setAgents((prev) => prev.filter((x) => x.id !== a.id));
+                          onAgentsChanged?.();
+                          onToast("Agent removed");
+                        }}
+                        className="px-2 py-1 rounded hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--error)] shrink-0"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                ))}
               </div>
             </div>
           ) : tab === "automations" ? (

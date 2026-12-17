@@ -1,4 +1,5 @@
 import type {
+  AgentProfile,
   AppSettings,
   Attachment,
   Automation,
@@ -87,6 +88,11 @@ export const api = {
     }),
   testWebhook: () => req<{ ok: boolean; detail: string }>("/api/webhook/test", { method: "POST" }),
 
+  listAgents: () => req<AgentProfile[]>("/api/agents"),
+  saveAgent: (payload: Partial<AgentProfile> & { name: string }) =>
+    req<AgentProfile>("/api/agents", { method: "POST", body: JSON.stringify(payload) }),
+  deleteAgent: (id: string) => req<{ ok: boolean }>(`/api/agents/${id}`, { method: "DELETE" }),
+
   listProjects: () => req<Project[]>("/api/projects"),
   createProject: (name: string, repo_url = "") =>
     req<Project>("/api/projects", { method: "POST", body: JSON.stringify({ name, repo_url }) }),
@@ -102,10 +108,10 @@ export const api = {
     req<{ ok: boolean }>(`/api/tasks/${taskId}`, { method: "DELETE" }),
   getTaskDetail: (taskId: string) =>
     req<{ task: Task; messages: any[]; xray: { tokens: any; memories: MemoryCard[]; summary: string } }>(`/api/tasks/${taskId}`),
-  sendMessage: (taskId: string, prompt: string, mode: string, attachments: Attachment[] = []) =>
+  sendMessage: (taskId: string, prompt: string, mode: string, attachments: Attachment[] = [], agentId = "general") =>
     req<any>(`/api/tasks/${taskId}/messages`, {
       method: "POST",
-      body: JSON.stringify({ prompt, mode, attachments })
+      body: JSON.stringify({ prompt, mode, attachments, agent_id: agentId })
     }),
   streamMessage: async (
     taskId: string,
@@ -113,13 +119,14 @@ export const api = {
     mode: string,
     attachments: Attachment[],
     onEvent: (ev: { type: string; [key: string]: any }) => void,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    agentId = "general"
   ) => {
     const res = await fetch(`/api/tasks/${taskId}/stream`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt, mode, attachments }),
+      body: JSON.stringify({ prompt, mode, attachments, agent_id: agentId }),
       signal
     });
     if (!res.ok || !res.body) {

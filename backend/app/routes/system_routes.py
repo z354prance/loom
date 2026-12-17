@@ -65,6 +65,15 @@ class BackupImportPayload(BaseModel):
     settings: dict[str, Any] | None = None
 
 
+class AgentProfilePayload(BaseModel):
+    id: str = ""
+    name: str
+    description: str = ""
+    mode: str = "auto"
+    tool_group: str = "all"
+    system_prompt: str = ""
+
+
 @router.get("/status")
 async def system_status(user: dict = Depends(auth.get_current_user)):
     credits = await openrouter.fetch_credits()
@@ -487,3 +496,39 @@ async def test_webhook(user: dict = Depends(auth.get_current_user)):
     if not ok:
         raise HTTPException(status_code=400, detail=detail)
     return {"ok": True, "detail": detail}
+
+
+@router.get("/agents")
+def list_agents(user: dict = Depends(auth.get_current_user)):
+    return get_all_settings().get("agents") or []
+
+
+@router.post("/agents")
+def upsert_agent(payload: AgentProfilePayload, user: dict = Depends(auth.get_current_user)):
+    if not payload.name.strip():
+        raise HTTPException(status_code=400, detail="Agent name is required")
+    aid = payload.id.strip() or "".join(c for c in payload.name.strip().lower() if c.isalnum() or c in "-_")[:24] or str(uuid.uuid4())[:8]
+    item = {
+        "id": aid,
+        "name": payload.name.strip(),
+        "description": payload.description.strip(),
+        "mode": payload.mode or "auto",
+        "tool_group": payload.tool_group or "all",
+        "system_prompt": payload.system_prompt.strip(),
+    }
+    agents = [a for a in (get_all_settings().get("agents") or []) if a.get("id") != aid]
+    agents.append(item)
+    set_setting("agents", agents)
+    return item
+
+
+@router.delete("/agents/{agent_id}")
+def delete_agent(agent_id: str, user: dict = Depends(auth.get_current_user)):
+    if agent_id == "general":
+        raise HTTPException(status_code=400, detail="Cannot delete default Generalist agent")
+    agents = list(get_all_settings().get("agents") or [])
+    updated = [a for a in agents if a.get("id") != agent_id]
+    if len(updated) == len(agents):
+        raise HTTPException(status_code=404, detail="Agent not found")
+    set_setting("agents", updated)
+    return {"ok": True}

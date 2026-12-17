@@ -34,6 +34,7 @@ class SendMessagePayload(BaseModel):
     prompt: str
     mode: str = "auto"
     attachments: list[dict] = []
+    agent_id: str | None = None
 
 
 class ApprovalPayload(BaseModel):
@@ -204,6 +205,7 @@ async def send_message(task_id: str, payload: SendMessagePayload, user: dict = D
         user_prompt=payload.prompt,
         mode=payload.mode,
         attachments=payload.attachments,
+        agent_id=payload.agent_id,
     )
 
 
@@ -225,6 +227,7 @@ async def stream_message(task_id: str, payload: SendMessagePayload, user: dict =
                 user_prompt=payload.prompt,
                 mode=payload.mode,
                 attachments=payload.attachments,
+                agent_id=payload.agent_id,
             ):
                 yield f"data: {json.dumps(ev)}\n\n"
         except Exception as exc:
