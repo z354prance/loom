@@ -8,7 +8,7 @@ import { Composer } from "./components/Composer";
 import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { TopHud } from "./components/TopHud";
-import { XrayDrawer } from "./components/XrayDrawer";
+import { XrayDrawer, type XrayTab } from "./components/XrayDrawer";
 import type { Attachment, MemoryCard, Message, ModeId, Project, SystemStatus, Task, TokenBreakdown } from "./types";
 
 const DEFAULT_TOKENS: TokenBreakdown = { system: 420, memories: 0, summary: 0, recent: 0 };
@@ -36,6 +36,7 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(window.innerWidth >= 768);
   const [canvasOpen, setCanvasOpen] = useState(false);
   const [xrayOpen, setXrayOpen] = useState(false);
+  const [xrayTab, setXrayTab] = useState<XrayTab>("xray");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
@@ -208,7 +209,8 @@ export default function App() {
 
   const commands: CommandItem[] = [
     { label: "New Task", hint: "Task", run: () => handleNewTask(null) },
-    { label: "Open Context X-Ray & Memory", hint: "Inspector", run: () => setXrayOpen(true) },
+    { label: "Open Context X-Ray & Memory", hint: "Inspector", run: () => { setXrayTab("xray"); setXrayOpen(true); } },
+    { label: "Open Full Memory Bank", hint: "Memory", run: () => { setXrayTab("all"); setXrayOpen(true); } },
     {
       label: "Compact Context on M4 Mini ($0.00)",
       hint: "Save Tokens",
@@ -233,7 +235,7 @@ export default function App() {
         tokens={tokens}
         onToggleSidebar={() => setSidebarOpen((v) => !v)}
         onToggleCanvas={() => setCanvasOpen((v) => !v)}
-        onOpenXray={() => setXrayOpen(true)}
+        onOpenXray={() => { setXrayTab("xray"); setXrayOpen(true); }}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenCmd={() => setCmdOpen(true)}
       />
@@ -258,7 +260,7 @@ export default function App() {
             setProjects((prev) => [p as any, ...prev]);
             showToast(`Project '${p.name}' created`);
           }}
-          onOpenXray={() => setXrayOpen(true)}
+          onOpenXray={() => { setXrayTab("all"); setXrayOpen(true); }}
         />
 
         <main className="flex-1 flex flex-col min-w-0 relative">
@@ -327,6 +329,7 @@ export default function App() {
 
       <XrayDrawer
         open={xrayOpen}
+        initialTab={xrayTab}
         tokens={tokens}
         memories={xrayMemories}
         summary={summary}
@@ -346,6 +349,11 @@ export default function App() {
         onSaveSummary={async (txt) => {
           if (!activeTaskId) return;
           await api.updateSummary(activeTaskId, txt);
+        }}
+        onToast={showToast}
+        onRefresh={() => {
+          if (activeTaskId) loadTaskDetail(activeTaskId);
+          refreshStatus();
         }}
       />
 

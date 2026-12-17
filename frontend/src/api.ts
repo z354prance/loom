@@ -105,5 +105,12 @@ export const api = {
   },
 
   listMemories: () => req<MemoryCard[]>("/api/memories"),
-  deleteMemory: (id: string) => req<{ ok: boolean }>(`/api/memories/${id}`, { method: "DELETE" })
+  createMemory: (category: string, content: string, project_id: string | null = null) =>
+    req<MemoryCard>("/api/memories", { method: "POST", body: JSON.stringify({ category, content, project_id }) }),
+  updateMemory: (id: string, category: string, content: string) =>
+    req<{ ok: boolean }>(`/api/memories/${id}`, { method: "PATCH", body: JSON.stringify({ category, content }) }),
+  deleteMemory: (id: string) => req<{ ok: boolean }>(`/api/memories/${id}`, { method: "DELETE" }),
+  getProfile: () => req<{ user_profile: string }>("/api/profile"),
+  updateProfile: (user_profile: string) =>
+    req<{ ok: boolean }>("/api/profile", { method: "PUT", body: JSON.stringify({ user_profile }) })
 };
