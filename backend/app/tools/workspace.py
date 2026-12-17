@@ -1,6 +1,7 @@
 """Workspace file, search, Git checkpoint, and shell command tools."""
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -68,6 +69,102 @@ def git_diff(workspace_path: str) -> str:
     if res.returncode != 0 or not res.stdout.strip():
         res = subprocess.run(["git", "diff"], cwd=workspace_path, capture_output=True, text=True)
     return res.stdout.strip()
+
+
+def git_status_summary(workspace_path: str) -> dict[str, Any]:
+    """Return branch, branches, dirty files, recent commits, and working diff."""
+    if not shutil.which("git") or not (Path(workspace_path) / ".git").exists():
+        return {
+            "is_repo": False,
+            "branch": "",
+            "branches": [],
+            "dirty_files": [],
+            "recent_commits": [],
+            "diff": "",
+        }
+
+    branch_res = subprocess.run(
+        ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+        cwd=workspace_path,
+        capture_output=True,
+        text=True,
+    )
+    branch = branch_res.stdout.strip() if branch_res.returncode == 0 and branch_res.stdout.strip() != "HEAD" else "main"
+
+    branches_res = subprocess.run(
+        ["git", "branch", "--format=%(refname:short)"],
+        cwd=workspace_path,
+        capture_output=True,
+        text=True,
+    )
+    branches = [b.strip() for b in branches_res.stdout.splitlines() if b.strip()] if branches_res.returncode == 0 else []
+    if branch and branch not in branches:
+        branches.insert(0, branch)
+
+    status_res = subprocess.run(
+        ["git", "status", "--short"],
+        cwd=workspace_path,
+        capture_output=True,
+        text=True,
+    )
+    dirty_files = [line for line in status_res.stdout.splitlines() if line.strip()] if status_res.returncode == 0 else []
+
+    log_res = subprocess.run(
+        ["git", "log", "-n", "8", "--pretty=format:%h|%s|%cr"],
+        cwd=workspace_path,
+        capture_output=True,
+        text=True,
+    )
+    recent_commits = []
+    if log_res.returncode == 0:
+        for line in log_res.stdout.splitlines():
+            parts = line.split("|", 2)
+            if len(parts) == 3:
+                recent_commits.append({"sha": parts[0], "message": parts[1], "when": parts[2]})
+
+    diff_res = subprocess.run(["git", "diff"], cwd=workspace_path, capture_output=True, text=True)
+    diff = diff_res.stdout[:12000] if diff_res.returncode == 0 else ""
+
+    return {
+        "is_repo": True,
+        "branch": branch,
+        "branches": branches,
+        "dirty_files": dirty_files,
+        "recent_commits": recent_commits,
+        "diff": diff,
+    }
+
+
+def git_commit(workspace_path: str, message: str) -> dict[str, Any]:
+    """Stage all changes and create a git commit."""
+    if not shutil.which("git"):
+        return {"ok": False, "output": "git is not installed in container"}
+    clean_message = message.strip()
+    if not clean_message:
+        return {"ok": False, "output": "Commit message cannot be empty"}
+    ensure_git_repo(workspace_path)
+    subprocess.run(["git", "add", "-A"], cwd=workspace_path, capture_output=True, text=True)
+    res = subprocess.run(
+        ["git", "commit", "-m", clean_message],
+        cwd=workspace_path,
+        capture_output=True,
+        text=True,
+    )
+    output = ((res.stdout or "") + ("\n" + res.stderr if res.stderr else "")).strip()
+    return {"ok": res.returncode == 0, "output": output}
+
+
+def git_checkout(workspace_path: str, branch: str, create: bool = False) -> dict[str, Any]:
+    """Switch to an existing branch or create and switch to a new branch."""
+    if not shutil.which("git") or not (Path(workspace_path) / ".git").exists():
+        return {"ok": False, "output": "Workspace is not a git repository"}
+    clean = branch.strip()
+    if not re.fullmatch(r"[A-Za-z0-9._/-]{1,80}", clean) or clean.startswith("-") or ".." in clean:
+        return {"ok": False, "output": "Invalid branch name"}
+    cmd = ["git", "checkout", "-b", clean] if create else ["git", "checkout", clean]
+    res = subprocess.run(cmd, cwd=workspace_path, capture_output=True, text=True)
+    output = ((res.stdout or "") + ("\n" + res.stderr if res.stderr else "")).strip()
+    return {"ok": res.returncode == 0, "output": output}
 
 
 def read_file(workspace_path: str, path: str, start_line: int = 1, end_line: int = 200) -> str:

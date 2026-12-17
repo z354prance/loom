@@ -49,6 +49,15 @@ class UpdateTaskPayload(BaseModel):
     title: str | None = None
 
 
+class GitCommitPayload(BaseModel):
+    message: str
+
+
+class GitCheckoutPayload(BaseModel):
+    branch: str
+    create: bool = False
+
+
 @router.get("/projects")
 def list_projects(user: dict = Depends(auth.get_current_user)):
     with get_db() as conn:
@@ -372,6 +381,47 @@ def read_task_file(task_id: str, path: str, user: dict = Depends(auth.get_curren
         raise HTTPException(status_code=404, detail="File not found")
     content = target.read_text(encoding="utf-8", errors="replace")[:100000]
     return {"path": path, "content": content}
+
+
+@router.get("/tasks/{task_id}/git")
+def get_task_git(task_id: str, user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        task = conn.execute("SELECT workspace_path FROM tasks WHERE id = ? AND user_id = ?", (task_id, user["id"])).fetchone()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return workspace.git_status_summary(task["workspace_path"])
+
+
+@router.post("/tasks/{task_id}/git/commit")
+def commit_task_git(task_id: str, payload: GitCommitPayload, user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        task = conn.execute("SELECT workspace_path FROM tasks WHERE id = ? AND user_id = ?", (task_id, user["id"])).fetchone()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if not payload.message.strip():
+        raise HTTPException(status_code=400, detail="Commit message is required")
+    res = workspace.git_commit(task["workspace_path"], payload.message)
+    if not res["ok"]:
+        raise HTTPException(status_code=400, detail=res["output"] or "Git commit failed")
+    return res
+
+
+@router.post("/tasks/{task_id}/git/checkout")
+def checkout_task_git(task_id: str, payload: GitCheckoutPayload, user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        task = conn.execute(
+            "SELECT workspace_path, project_id FROM tasks WHERE id = ? AND user_id = ?",
+            (task_id, user["id"]),
+        ).fetchone()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    res = workspace.git_checkout(task["workspace_path"], payload.branch, create=payload.create)
+    if not res["ok"]:
+        raise HTTPException(status_code=400, detail=res["output"] or "Git checkout failed")
+    if task["project_id"]:
+        with get_db() as conn:
+            conn.execute("UPDATE projects SET branch = ? WHERE id = ? AND user_id = ?", (payload.branch.strip(), task["project_id"], user["id"]))
+    return res
 
 
 @router.get("/search")

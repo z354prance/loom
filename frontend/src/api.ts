@@ -38,6 +38,10 @@ export const api = {
   syncCatalog: () => req<{ synced_count: number; synced_at: string }>("/api/catalog/sync", { method: "POST" }),
   listCatalog: (q = "") =>
     req<{ id: string; name: string; prompt_price: number }[]>(`/api/catalog?q=${encodeURIComponent(q)}`),
+  catalogRecommendations: () =>
+    req<{
+      recommendations: { tier: string; label: string; current: string; suggested: string; reason: string }[];
+    }>("/api/catalog/recommendations"),
   analytics: () => req<SpendAnalytics>("/api/analytics"),
 
   listProjects: () => req<Project[]>("/api/projects"),
@@ -121,6 +125,25 @@ export const api = {
     req<{ path: string; size: number }[]>(`/api/tasks/${taskId}/files`),
   readTaskFile: (taskId: string, path: string) =>
     req<{ path: string; content: string }>(`/api/tasks/${taskId}/file?path=${encodeURIComponent(path)}`),
+  getTaskGit: (taskId: string) =>
+    req<{
+      is_repo: boolean;
+      branch: string;
+      branches: string[];
+      dirty_files: string[];
+      recent_commits: { sha: string; message: string; when: string }[];
+      diff: string;
+    }>(`/api/tasks/${taskId}/git`),
+  gitCommit: (taskId: string, message: string) =>
+    req<{ ok: boolean; output: string }>(`/api/tasks/${taskId}/git/commit`, {
+      method: "POST",
+      body: JSON.stringify({ message })
+    }),
+  gitCheckout: (taskId: string, branch: string, create = false) =>
+    req<{ ok: boolean; output: string }>(`/api/tasks/${taskId}/git/checkout`, {
+      method: "POST",
+      body: JSON.stringify({ branch, create })
+    }),
   searchChats: (q: string) =>
     req<{ task_id: string; task_title: string; snippet: string; created_at: string }[]>(
       `/api/search?q=${encodeURIComponent(q)}`

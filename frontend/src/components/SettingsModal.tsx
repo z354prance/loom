@@ -35,6 +35,9 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
   const [bias, setBias] = useState(3);
   const [tiers, setTiers] = useState<Record<string, TierConfig>>({});
   const [catalogModels, setCatalogModels] = useState<{ id: string; name: string }[]>([]);
+  const [recommendations, setRecommendations] = useState<
+    { tier: string; label: string; current: string; suggested: string; reason: string }[]
+  >([]);
   const [saving, setSaving] = useState(false);
 
   const [analytics, setAnalytics] = useState<SpendAnalytics | null>(null);
@@ -58,6 +61,7 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
       setTiers(s.tiers || {});
     }).catch(() => {});
     api.listCatalog("").then(setCatalogModels).catch(() => {});
+    api.catalogRecommendations().then((r) => setRecommendations(r.recommendations || [])).catch(() => {});
   }, [open]);
 
   useEffect(() => {
@@ -104,6 +108,8 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
     try {
       const res = await api.syncCatalog();
       setCatalogModels(await api.listCatalog(""));
+      const recs = await api.catalogRecommendations();
+      setRecommendations(recs.recommendations || []);
       onToast(`Synced ${res.synced_count} OpenRouter models`);
     } catch (err: any) {
       onToast(err.message || "Catalog sync failed");
@@ -286,6 +292,34 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
                     <option key={m.id} value={m.id}>{m.name}</option>
                   ))}
                 </datalist>
+                {recommendations.length > 0 && (
+                  <div className="p-3 rounded-xl border border-[var(--primary)]/40 bg-[var(--primary)]/5 space-y-2">
+                    <div className="font-semibold text-[var(--primary)]">Smart Model Suggestions</div>
+                    {recommendations.map((rec) => (
+                      <div key={rec.tier} className="flex items-center justify-between gap-2 text-[11px]">
+                        <div className="min-w-0">
+                          <span className="font-semibold">{rec.label}:</span>{" "}
+                          <span className="font-mono">{rec.suggested}</span>{" "}
+                          <span className="text-[var(--muted-foreground)]">({rec.reason})</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTiers((prev) => ({
+                              ...prev,
+                              [rec.tier]: { ...prev[rec.tier], primary: rec.suggested }
+                            }));
+                            setRecommendations((prev) => prev.filter((r) => r.tier !== rec.tier));
+                            onToast(`Applied ${rec.suggested} — click Save Settings`);
+                          }}
+                          className="px-2 py-0.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold shrink-0"
+                        >
+                          Apply
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {Object.entries(tiers).map(([key, tier]) => (
                   <div key={key} className="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-2">
                     <div className="font-semibold">{tier.label}</div>

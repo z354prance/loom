@@ -9,14 +9,30 @@ interface Props {
   onToast: (msg: string) => void;
 }
 
+interface GitSummary {
+  is_repo: boolean;
+  branch: string;
+  branches: string[];
+  dirty_files: string[];
+  recent_commits: { sha: string; message: string; when: string }[];
+  diff: string;
+}
+
 export function CanvasPane({ open, taskId, canvasJson, onClose, onToast }: Props) {
-  const [tab, setTab] = useState<"preview" | "files">("preview");
+  const [tab, setTab] = useState<"preview" | "files" | "git">("preview");
   const [files, setFiles] = useState<{ path: string; size: number }[]>([]);
   const [selectedFile, setSelectedFile] = useState<{ path: string; content: string } | null>(null);
   const [loadingFiles, setLoadingFiles] = useState(false);
 
+  const [git, setGit] = useState<GitSummary | null>(null);
+  const [loadingGit, setLoadingGit] = useState(false);
+  const [commitMsg, setCommitMsg] = useState("");
+  const [newBranch, setNewBranch] = useState("");
+  const [gitBusy, setGitBusy] = useState(false);
+
   useEffect(() => {
     setSelectedFile(null);
+    setGit(null);
   }, [taskId]);
 
   useEffect(() => {
@@ -26,6 +42,20 @@ export function CanvasPane({ open, taskId, canvasJson, onClose, onToast }: Props
       .then(setFiles)
       .catch(() => setFiles([]))
       .finally(() => setLoadingFiles(false));
+  }, [open, tab, taskId, canvasJson]);
+
+  function refreshGit() {
+    if (!taskId) return;
+    setLoadingGit(true);
+    api.getTaskGit(taskId)
+      .then(setGit)
+      .catch(() => setGit(null))
+      .finally(() => setLoadingGit(false));
+  }
+
+  useEffect(() => {
+    if (!open || tab !== "git" || !taskId) return;
+    refreshGit();
   }, [open, tab, taskId, canvasJson]);
 
   if (!open) return null;
@@ -76,6 +106,14 @@ export function CanvasPane({ open, taskId, canvasJson, onClose, onToast }: Props
               }`}
             >
               Files
+            </button>
+            <button
+              onClick={() => setTab("git")}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                tab === "git" ? "bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+              }`}
+            >
+              Git
             </button>
           </div>
           <button onClick={onClose} className="p-1.5 rounded-md hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] shrink-0">
@@ -129,6 +167,157 @@ export function CanvasPane({ open, taskId, canvasJson, onClose, onToast }: Props
                     <span className="text-[var(--muted-foreground)] shrink-0">{f.size} B</span>
                   </button>
                 ))}
+              </div>
+            )
+          ) : tab === "git" ? (
+            loadingGit && !git ? (
+              <div className="py-8 text-center text-[var(--muted-foreground)]">Loading git status...</div>
+            ) : !git || !git.is_repo ? (
+              <div className="h-full flex items-center justify-center text-center text-[var(--muted-foreground)] p-6 leading-relaxed">
+                This task is a scratchpad without a Git repository. Create a Project to enable Git branches, diffs, and commits.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[var(--muted-foreground)]">Branch</span>
+                    <select
+                      value={git.branch}
+                      disabled={gitBusy}
+                      onChange={async (e) => {
+                        if (!taskId) return;
+                        setGitBusy(true);
+                        try {
+                          await api.gitCheckout(taskId, e.target.value, false);
+                          onToast(`Switched to ${e.target.value}`);
+                          refreshGit();
+                        } catch (err: any) {
+                          onToast(err.message || "Checkout failed");
+                        } finally {
+                          setGitBusy(false);
+                        }
+                      }}
+                      className="px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] font-mono focus:outline-none focus:border-[var(--primary)]"
+                    >
+                      {git.branches.map((b) => (
+                        <option key={b} value={b}>{b}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!taskId || !newBranch.trim()) return;
+                      setGitBusy(true);
+                      try {
+                        await api.gitCheckout(taskId, newBranch.trim(), true);
+                        setNewBranch("");
+                        onToast("Branch created");
+                        refreshGit();
+                      } catch (err: any) {
+                        onToast(err.message || "Could not create branch");
+                      } finally {
+                        setGitBusy(false);
+                      }
+                    }}
+                    className="flex items-center gap-1.5"
+                  >
+                    <input
+                      type="text"
+                      value={newBranch}
+                      onChange={(e) => setNewBranch(e.target.value)}
+                      placeholder="New branch name..."
+                      className="flex-1 px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] font-mono focus:outline-none focus:border-[var(--primary)]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={gitBusy || !newBranch.trim()}
+                      className="px-2.5 py-1 rounded-md border border-[var(--border)] hover:bg-[var(--secondary)] font-medium disabled:opacity-40"
+                    >
+                      Create
+                    </button>
+                  </form>
+                </div>
+
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!taskId || !commitMsg.trim()) return;
+                    setGitBusy(true);
+                    try {
+                      await api.gitCommit(taskId, commitMsg.trim());
+                      setCommitMsg("");
+                      onToast("Changes committed");
+                      refreshGit();
+                    } catch (err: any) {
+                      onToast(err.message || "Commit failed");
+                    } finally {
+                      setGitBusy(false);
+                    }
+                  }}
+                  className="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[var(--muted-foreground)]">
+                      Changed Files ({git.dirty_files.length})
+                    </span>
+                    <button type="button" onClick={refreshGit} className="text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
+                      Refresh
+                    </button>
+                  </div>
+                  {git.dirty_files.length > 0 ? (
+                    <div className="space-y-0.5 font-mono text-[11px] max-h-28 overflow-y-auto">
+                      {git.dirty_files.map((line, i) => (
+                        <div key={i} className="truncate text-[var(--warning)]">{line}</div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="text-[var(--muted-foreground)]">Working tree clean</div>
+                  )}
+                  <div className="flex items-center gap-1.5 pt-1">
+                    <input
+                      type="text"
+                      value={commitMsg}
+                      onChange={(e) => setCommitMsg(e.target.value)}
+                      placeholder="Commit message..."
+                      className="flex-1 px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] focus:outline-none focus:border-[var(--primary)]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={gitBusy || !commitMsg.trim()}
+                      className="px-2.5 py-1 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold disabled:opacity-40"
+                    >
+                      Commit
+                    </button>
+                  </div>
+                </form>
+
+                {git.diff && (
+                  <div className="space-y-1">
+                    <div className="font-semibold text-[var(--muted-foreground)]">Working Diff</div>
+                    <pre className="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-mono text-[11px] overflow-x-auto max-h-48 leading-relaxed">
+                      {git.diff}
+                    </pre>
+                  </div>
+                )}
+
+                {git.recent_commits.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="font-semibold text-[var(--muted-foreground)]">Recent Commits</div>
+                    <div className="space-y-1">
+                      {git.recent_commits.map((c) => (
+                        <div key={c.sha} className="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] flex items-center justify-between gap-2">
+                          <div className="min-w-0 flex items-center gap-2">
+                            <span className="font-mono text-[var(--primary)] shrink-0">{c.sha}</span>
+                            <span className="truncate">{c.message}</span>
+                          </div>
+                          <span className="text-[var(--muted-foreground)] shrink-0">{c.when}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )
           ) : data.type === "image" && data.file ? (

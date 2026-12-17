@@ -96,6 +96,55 @@ def list_catalog(q: str = "", limit: int = 80, user: dict = Depends(auth.get_cur
     return [dict(r) for r in rows]
 
 
+@router.get("/catalog/recommendations")
+def catalog_recommendations(user: dict = Depends(auth.get_current_user)):
+    """Compare configured tier primaries against synced OpenRouter catalog pricing."""
+    tiers = get_all_settings().get("tiers", {})
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT id, name, prompt_price, completion_price FROM model_catalog"
+        ).fetchall()
+    if not rows:
+        return {"recommendations": []}
+
+    price_map = {r["id"]: float(r["prompt_price"] or 0.0) for r in rows}
+    recs = []
+    for key in ("fast", "frontier", "reasoning", "image"):
+        tier = tiers.get(key)
+        if not tier:
+            continue
+        primary = tier.get("primary", "")
+        fallbacks = tier.get("fallbacks", [])
+        label = tier.get("label", key)
+
+        if primary not in price_map:
+            fb = next((f for f in fallbacks if f in price_map), None)
+            if fb:
+                recs.append({
+                    "tier": key,
+                    "label": label,
+                    "current": primary,
+                    "suggested": fb,
+                    "reason": "Current primary not found in synced OpenRouter catalog",
+                })
+        elif price_map[primary] > 0:
+            cheaper = [
+                f for f in fallbacks
+                if f in price_map and 0 < price_map[f] <= price_map[primary] * 0.70
+            ]
+            if cheaper:
+                best_fb = min(cheaper, key=lambda f: price_map[f])
+                pct = int((1 - price_map[best_fb] / price_map[primary]) * 100)
+                recs.append({
+                    "tier": key,
+                    "label": label,
+                    "current": primary,
+                    "suggested": best_fb,
+                    "reason": f"{pct}% lower prompt cost in synced catalog",
+                })
+    return {"recommendations": recs}
+
+
 @router.get("/analytics")
 def spend_analytics(user: dict = Depends(auth.get_current_user)):
     """Return 7-day spend, cache hit savings, local free turns, and top tasks."""
