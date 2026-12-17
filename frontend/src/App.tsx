@@ -218,8 +218,26 @@ export default function App() {
     }
   }
 
+  function exportMarkdown() {
+    if (!activeTask) return;
+    const lines = [`# ${activeTask.title}`, `Cost: $${activeTask.total_cost_usd.toFixed(4)}`, ""];
+    for (const m of messages) {
+      if (m.undone) continue;
+      lines.push(m.role === "user" ? `## You\n\n${m.content}\n` : `## ${m.model_used || "Loom"} ($${m.cost_usd.toFixed(4)})\n\n${m.content}\n`);
+    }
+    const blob = new Blob([lines.join("\n")], { type: "text/markdown" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${activeTask.title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "loom-chat"}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("Exported chat to Markdown");
+  }
+
   const commands: CommandItem[] = [
     { label: "New Task", hint: "Task", run: () => handleNewTask(null) },
+    { label: "Export Chat to Markdown (.md)", hint: "Export", run: exportMarkdown },
     { label: "Open Context X-Ray & Memory", hint: "Inspector", run: () => { setXrayTab("xray"); setXrayOpen(true); } },
     { label: "Open Full Memory Bank", hint: "Memory", run: () => { setXrayTab("all"); setXrayOpen(true); } },
     {
@@ -289,9 +307,20 @@ export default function App() {
         <main className="flex-1 flex flex-col min-w-0 relative">
           <div className="shrink-0 px-5 py-2 border-b border-[var(--border)] flex items-center justify-between gap-3">
             <h1 className="text-sm font-semibold truncate">{activeTask?.title || "Loom"}</h1>
-            <span className="text-xs font-mono text-[var(--muted-foreground)] truncate hidden sm:block">
-              {activeTask?.route_label || "Auto · Ready"}
-            </span>
+            <div className="flex items-center gap-3 shrink-0">
+              <span className="text-xs font-mono text-[var(--muted-foreground)] truncate hidden sm:block">
+                {activeTask?.route_label || "Auto · Ready"}
+              </span>
+              {messages.length > 0 && (
+                <button
+                  onClick={exportMarkdown}
+                  title="Export chat as Markdown"
+                  className="px-2 py-0.5 rounded border border-[var(--border)] hover:bg-[var(--secondary)] text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                >
+                  Export .md
+                </button>
+              )}
+            </div>
           </div>
 
           <ChatStream
@@ -372,8 +401,10 @@ export default function App() {
 
         <CanvasPane
           open={canvasOpen}
+          taskId={activeTaskId}
           canvasJson={activeTask?.canvas_json || '{"type":"none"}'}
           onClose={() => setCanvasOpen(false)}
+          onToast={showToast}
         />
       </div>
 
@@ -415,6 +446,11 @@ export default function App() {
         onToast={showToast}
         onRefreshStatus={refreshStatus}
         onCapChanged={setSoftCap}
+        onLogout={async () => {
+          await api.logout();
+          setSettingsOpen(false);
+          setAuthState({ checked: true, needsSetup: false, authenticated: false });
+        }}
       />
 
       <CommandPalette open={cmdOpen} commands={commands} onClose={() => setCmdOpen(false)} />

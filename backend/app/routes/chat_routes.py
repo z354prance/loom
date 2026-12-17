@@ -334,3 +334,41 @@ async def upload_file(task_id: str, file: UploadFile = File(...), user: dict = D
         "media_url": media_url,
         "size_bytes": len(raw_bytes),
     }
+
+
+@router.get("/tasks/{task_id}/files")
+def list_task_files(task_id: str, user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        task = conn.execute("SELECT workspace_path FROM tasks WHERE id = ? AND user_id = ?", (task_id, user["id"])).fetchone()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    ws = Path(task["workspace_path"])
+    if not ws.exists():
+        return []
+    files = []
+    for p in sorted(ws.rglob("*")):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(ws)
+        if ".git" in rel.parts or "node_modules" in rel.parts:
+            continue
+        files.append({"path": rel.as_posix(), "size": p.stat().st_size})
+        if len(files) >= 150:
+            break
+    return files
+
+
+@router.get("/tasks/{task_id}/file")
+def read_task_file(task_id: str, path: str, user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        task = conn.execute("SELECT workspace_path FROM tasks WHERE id = ? AND user_id = ?", (task_id, user["id"])).fetchone()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    try:
+        target = workspace._safe_path(task["workspace_path"], path)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+    content = target.read_text(encoding="utf-8", errors="replace")[:100000]
+    return {"path": path, "content": content}

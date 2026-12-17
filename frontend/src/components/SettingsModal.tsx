@@ -12,6 +12,7 @@ interface Props {
   onToast: (msg: string) => void;
   onRefreshStatus: () => void;
   onCapChanged?: (cap: number) => void;
+  onLogout: () => void;
 }
 
 const BIAS_LABELS: Record<number, string> = {
@@ -22,7 +23,7 @@ const BIAS_LABELS: Record<number, string> = {
   5: "Max Quality"
 };
 
-export function SettingsModal({ open, initialTab, status, onClose, onToast, onRefreshStatus, onCapChanged }: Props) {
+export function SettingsModal({ open, initialTab, status, onClose, onToast, onRefreshStatus, onCapChanged, onLogout }: Props) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [apiKey, setApiKey] = useState("");
@@ -372,13 +373,18 @@ export function SettingsModal({ open, initialTab, status, onClose, onToast, onRe
         </div>
 
         {tab === "general" && (
-          <div className="px-5 py-3 border-t border-[var(--border)] flex justify-end gap-2">
-            <button onClick={onClose} className="px-3 py-1.5 rounded-lg border border-[var(--border)] text-xs hover:bg-[var(--secondary)]">
-              Cancel
+          <div className="px-5 py-3 border-t border-[var(--border)] flex items-center justify-between gap-2">
+            <button onClick={onLogout} className="px-3 py-1.5 rounded-lg border border-[var(--border)] text-xs text-[var(--muted-foreground)] hover:text-[var(--error)] hover:bg-[var(--secondary)]">
+              Sign Out
             </button>
-            <button onClick={save} disabled={saving} className="px-4 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold hover:opacity-90">
-              {saving ? "Saving..." : "Save Settings"}
-            </button>
+            <div className="flex items-center gap-2">
+              <button onClick={onClose} className="px-3 py-1.5 rounded-lg border border-[var(--border)] text-xs hover:bg-[var(--secondary)]">
+                Cancel
+              </button>
+              <button onClick={save} disabled={saving} className="px-4 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold hover:opacity-90">
+                {saving ? "Saving..." : "Save Settings"}
+              </button>
+            </div>
           </div>
         )}
       </div>

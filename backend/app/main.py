@@ -1,6 +1,8 @@
 """Loom FastAPI application entrypoint: API routes, media serving, /preview proxy, and SPA static files."""
 
+import asyncio
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
 import httpx
 from fastapi import FastAPI, Request, Response
@@ -8,16 +10,41 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import MEDIA_DIR, STATIC_DIR, ensure_directories
-from .db import init_db
+from .db import get_all_settings, init_db
+from .providers import openrouter
 from .routes import auth_routes, chat_routes, memory_routes, system_routes
 from .tools.media import ACTIVE_PREVIEW_PORTS
+
+
+async def _nightly_catalog_loop() -> None:
+    """Silently sync OpenRouter model catalog on startup if stale (>24h) and every 24h."""
+    while True:
+        try:
+            settings = get_all_settings()
+            last_sync = settings.get("last_catalog_sync")
+            stale = True
+            if last_sync:
+                try:
+                    dt = datetime.fromisoformat(last_sync)
+                    stale = (datetime.now(timezone.utc) - dt).total_seconds() > 86400
+                except Exception:
+                    stale = True
+            if stale:
+                await openrouter.sync_model_catalog()
+        except Exception:
+            pass
+        await asyncio.sleep(86400)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     ensure_directories()
     init_db()
-    yield
+    bg_task = asyncio.create_task(_nightly_catalog_loop())
+    try:
+        yield
+    finally:
+        bg_task.cancel()
 
 
 app = FastAPI(title="Loom", version="1.0.0", lifespan=lifespan)

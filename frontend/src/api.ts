@@ -108,6 +108,10 @@ export const api = {
       { method: "POST", body: fd }
     );
   },
+  listTaskFiles: (taskId: string) =>
+    req<{ path: string; size: number }[]>(`/api/tasks/${taskId}/files`),
+  readTaskFile: (taskId: string, path: string) =>
+    req<{ path: string; content: string }>(`/api/tasks/${taskId}/file?path=${encodeURIComponent(path)}`),
 
   listMemories: () => req<MemoryCard[]>("/api/memories"),
   createMemory: (category: string, content: string, project_id: string | null = null) =>
