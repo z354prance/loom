@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { AuthScreen } from "./components/AuthScreen";
 import { CanvasPane } from "./components/CanvasPane";
@@ -14,11 +14,13 @@ import type { Attachment, MemoryCard, Message, ModeId, Project, SystemStatus, Ta
 const DEFAULT_TOKENS: TokenBreakdown = { system: 420, memories: 0, summary: 0, recent: 0 };
 
 export default function App() {
-  const [authState, setAuthState] = useState<{ checked: boolean; needsSetup: boolean; authenticated: boolean }>({
+  const [authState, setAuthState] = useState<{ checked: boolean; needsSetup: boolean; authenticated: boolean; role: string }>({
     checked: false,
     needsSetup: false,
-    authenticated: false
+    authenticated: false,
+    role: "user"
   });
+  const abortRef = useRef<AbortController | null>(null);
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -95,7 +97,12 @@ export default function App() {
 
   useEffect(() => {
     api.authStatus().then((res) => {
-      setAuthState({ checked: true, needsSetup: res.needs_setup, authenticated: res.authenticated });
+      setAuthState({
+        checked: true,
+        needsSetup: res.needs_setup,
+        authenticated: res.authenticated,
+        role: res.user?.role || "user"
+      });
       if (res.authenticated) bootstrap();
     });
   }, [bootstrap]);
@@ -124,8 +131,15 @@ export default function App() {
       <AuthScreen
         needsSetup={authState.needsSetup}
         onSuccess={() => {
-          setAuthState({ checked: true, needsSetup: false, authenticated: true });
-          bootstrap();
+          api.authStatus().then((res) => {
+            setAuthState({
+              checked: true,
+              needsSetup: false,
+              authenticated: true,
+              role: res.user?.role || "admin"
+            });
+            bootstrap();
+          });
         }}
       />
     );
@@ -195,23 +209,37 @@ export default function App() {
       created_at: new Date().toISOString()
     };
     setMessages((prev) => [...prev, optimistic]);
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
-      await api.streamMessage(activeTaskId, prompt, mode, attachments, (ev) => {
-        if (ev.type === "status") {
-          setStreamingStatus(ev.text || "");
-        } else if (ev.type === "route") {
-          setStreamingModel(ev.model || "Loom");
-          setStreamingStatus("");
-        } else if (ev.type === "delta") {
-          setStreamingText((prev) => prev + (ev.content || ""));
-        } else if (ev.type === "error") {
-          showToast(ev.message || "Stream error");
-        }
-      });
+      await api.streamMessage(
+        activeTaskId,
+        prompt,
+        mode,
+        attachments,
+        (ev) => {
+          if (ev.type === "status") {
+            setStreamingStatus(ev.text || "");
+          } else if (ev.type === "route") {
+            setStreamingModel(ev.model || "Loom");
+            setStreamingStatus("");
+          } else if (ev.type === "delta") {
+            setStreamingText((prev) => prev + (ev.content || ""));
+          } else if (ev.type === "error") {
+            showToast(ev.message || "Stream error");
+          }
+        },
+        controller.signal
+      );
       await Promise.all([loadTaskDetail(activeTaskId), refreshStatus()]);
     } catch (err: any) {
-      showToast(err.message || "Request failed");
+      if (err?.name === "AbortError") {
+        showToast("Generation stopped");
+      } else {
+        showToast(err.message || "Request failed");
+      }
     } finally {
+      abortRef.current = null;
       setSending(false);
       setStreamingText("");
       setStreamingStatus("");
@@ -390,6 +418,7 @@ export default function App() {
             sending={sending}
             onModeChange={setMode}
             onSend={handleSend}
+            onStop={() => abortRef.current?.abort()}
             onUpload={async (file) => {
               if (!activeTaskId) return null;
               const res = await api.uploadFile(activeTaskId, file);
@@ -441,6 +470,7 @@ export default function App() {
       <SettingsModal
         open={settingsOpen}
         initialTab={settingsTab}
+        isAdmin={authState.role === "admin"}
         status={status}
         onClose={() => setSettingsOpen(false)}
         onToast={showToast}
@@ -449,11 +479,19 @@ export default function App() {
         onLogout={async () => {
           await api.logout();
           setSettingsOpen(false);
-          setAuthState({ checked: true, needsSetup: false, authenticated: false });
+          setAuthState({ checked: true, needsSetup: false, authenticated: false, role: "user" });
         }}
       />
 
-      <CommandPalette open={cmdOpen} commands={commands} onClose={() => setCmdOpen(false)} />
+      <CommandPalette
+        open={cmdOpen}
+        commands={commands}
+        onSelectTask={(id) => {
+          setActiveTaskId(id);
+          loadTaskDetail(id);
+        }}
+        onClose={() => setCmdOpen(false)}
+      />
 
       <div className="fixed bottom-4 right-4 z-50 space-y-2 pointer-events-none">
         {toasts.map((t) => (

@@ -372,3 +372,33 @@ def read_task_file(task_id: str, path: str, user: dict = Depends(auth.get_curren
         raise HTTPException(status_code=404, detail="File not found")
     content = target.read_text(encoding="utf-8", errors="replace")[:100000]
     return {"path": path, "content": content}
+
+
+@router.get("/search")
+def search_chats(q: str = "", user: dict = Depends(auth.get_current_user)):
+    """Search across the user's task titles and message contents."""
+    clean = q.strip()
+    if len(clean) < 2:
+        return []
+    like = f"%{clean.lower()}%"
+    with get_db() as conn:
+        rows = conn.execute(
+            """
+            SELECT m.task_id, t.title AS task_title, m.content, m.created_at
+            FROM messages m
+            JOIN tasks t ON t.id = m.task_id
+            WHERE t.user_id = ? AND m.undone = 0 AND (lower(m.content) LIKE ? OR lower(t.title) LIKE ?)
+            ORDER BY m.created_at DESC
+            LIMIT 15
+            """,
+            (user["id"], like, like),
+        ).fetchall()
+    return [
+        {
+            "task_id": r["task_id"],
+            "task_title": r["task_title"],
+            "snippet": r["content"][:110].replace("\n", " "),
+            "created_at": r["created_at"],
+        }
+        for r in rows
+    ]

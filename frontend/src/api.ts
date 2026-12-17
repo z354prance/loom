@@ -23,6 +23,13 @@ export const api = {
   login: (username: string, password: string) =>
     req<{ ok: boolean; user: any }>("/api/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
   logout: () => req<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
+  listUsers: () => req<{ id: string; username: string; role: string; created_at: string }[]>("/api/auth/users"),
+  createUser: (username: string, password: string, role = "user") =>
+    req<{ id: string; username: string; role: string }>("/api/auth/users", {
+      method: "POST",
+      body: JSON.stringify({ username, password, role })
+    }),
+  deleteUser: (id: string) => req<{ ok: boolean }>(`/api/auth/users/${id}`, { method: "DELETE" }),
 
   status: () => req<SystemStatus>("/api/status"),
   getSettings: () => req<AppSettings>("/api/settings"),
@@ -58,13 +65,15 @@ export const api = {
     prompt: string,
     mode: string,
     attachments: Attachment[],
-    onEvent: (ev: { type: string; [key: string]: any }) => void
+    onEvent: (ev: { type: string; [key: string]: any }) => void,
+    signal?: AbortSignal
   ) => {
     const res = await fetch(`/api/tasks/${taskId}/stream`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt, mode, attachments })
+      body: JSON.stringify({ prompt, mode, attachments }),
+      signal
     });
     if (!res.ok || !res.body) {
       throw new Error(`Stream failed (HTTP ${res.status})`);
@@ -112,6 +121,10 @@ export const api = {
     req<{ path: string; size: number }[]>(`/api/tasks/${taskId}/files`),
   readTaskFile: (taskId: string, path: string) =>
     req<{ path: string; content: string }>(`/api/tasks/${taskId}/file?path=${encodeURIComponent(path)}`),
+  searchChats: (q: string) =>
+    req<{ task_id: string; task_title: string; snippet: string; created_at: string }[]>(
+      `/api/search?q=${encodeURIComponent(q)}`
+    ),
 
   listMemories: () => req<MemoryCard[]>("/api/memories"),
   createMemory: (category: string, content: string, project_id: string | null = null) =>

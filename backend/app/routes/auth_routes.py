@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from .. import auth
 from ..config import SESSION_COOKIE_NAME
+from ..db import get_db
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -55,3 +56,47 @@ def logout(response: Response, loom_session: str | None = Cookie(default=None)):
 @router.get("/me")
 def me(user: dict = Depends(auth.get_current_user)):
     return user
+
+
+class CreateUserPayload(BaseModel):
+    username: str
+    password: str
+    role: str = "user"
+
+
+def _require_admin(user: dict) -> None:
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
+
+
+@router.get("/users")
+def list_users(user: dict = Depends(auth.get_current_user)):
+    _require_admin(user)
+    with get_db() as conn:
+        rows = conn.execute("SELECT id, username, role, created_at FROM users ORDER BY created_at ASC").fetchall()
+    return [dict(r) for r in rows]
+
+
+@router.post("/users")
+def create_user_admin(payload: CreateUserPayload, user: dict = Depends(auth.get_current_user)):
+    _require_admin(user)
+    if len(payload.password) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
+    if payload.role not in ("admin", "user"):
+        raise HTTPException(status_code=400, detail="Invalid role")
+    try:
+        return auth.create_user(payload.username, payload.password, role=payload.role)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Username already exists")
+
+
+@router.delete("/users/{user_id}")
+def delete_user_admin(user_id: str, user: dict = Depends(auth.get_current_user)):
+    _require_admin(user)
+    if user_id == user["id"]:
+        raise HTTPException(status_code=400, detail="Cannot delete your own active account")
+    with get_db() as conn:
+        cur = conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="User not found")
+    return {"ok": True}

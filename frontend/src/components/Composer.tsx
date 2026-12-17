@@ -15,10 +15,11 @@ interface Props {
   sending: boolean;
   onModeChange: (m: ModeId) => void;
   onSend: (prompt: string, attachments: Attachment[]) => void;
+  onStop: () => void;
   onUpload: (file: File) => Promise<Attachment | null>;
 }
 
-export function Composer({ mode, sending, onModeChange, onSend, onUpload }: Props) {
+export function Composer({ mode, sending, onModeChange, onSend, onStop, onUpload }: Props) {
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -165,16 +166,26 @@ export function Composer({ mode, sending, onModeChange, onSend, onUpload }: Prop
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
               </svg>
             </button>
-            <button
-              onClick={submit}
-              disabled={sending || uploading || (!text.trim() && attachments.length === 0)}
-              title="Send (Enter)"
-              className="w-7 h-7 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 disabled:opacity-40 flex items-center justify-center shrink-0"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14M12 5l7 7-7 7" />
-              </svg>
-            </button>
+            {sending ? (
+              <button
+                onClick={onStop}
+                title="Stop generating"
+                className="w-7 h-7 rounded-lg bg-[var(--error)]/20 text-[var(--error)] border border-[var(--error)]/40 hover:opacity-90 flex items-center justify-center shrink-0"
+              >
+                <span className="w-2.5 h-2.5 rounded-sm bg-[var(--error)]" />
+              </button>
+            ) : (
+              <button
+                onClick={submit}
+                disabled={uploading || (!text.trim() && attachments.length === 0)}
+                title="Send (Enter)"
+                className="w-7 h-7 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 disabled:opacity-40 flex items-center justify-center shrink-0"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14M12 5l7 7-7 7" />
+                </svg>
+              </button>
+            )}
           </div>
         </div>
       </div>

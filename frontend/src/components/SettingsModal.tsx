@@ -2,11 +2,12 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { AppSettings, SpendAnalytics, SystemStatus, TierConfig } from "../types";
 
-export type SettingsTab = "general" | "analytics";
+export type SettingsTab = "general" | "analytics" | "users";
 
 interface Props {
   open: boolean;
   initialTab: SettingsTab;
+  isAdmin: boolean;
   status: SystemStatus | null;
   onClose: () => void;
   onToast: (msg: string) => void;
@@ -23,7 +24,7 @@ const BIAS_LABELS: Record<number, string> = {
   5: "Max Quality"
 };
 
-export function SettingsModal({ open, initialTab, status, onClose, onToast, onRefreshStatus, onCapChanged, onLogout }: Props) {
+export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onToast, onRefreshStatus, onCapChanged, onLogout }: Props) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [apiKey, setApiKey] = useState("");
@@ -37,6 +38,10 @@ export function SettingsModal({ open, initialTab, status, onClose, onToast, onRe
   const [saving, setSaving] = useState(false);
 
   const [analytics, setAnalytics] = useState<SpendAnalytics | null>(null);
+  const [users, setUsers] = useState<{ id: string; username: string; role: string; created_at: string }[]>([]);
+  const [newUsername, setNewUsername] = useState("");
+  const [newUserPass, setNewUserPass] = useState("");
+  const [newUserRole, setNewUserRole] = useState("user");
 
   useEffect(() => {
     setTab(initialTab);
@@ -59,6 +64,11 @@ export function SettingsModal({ open, initialTab, status, onClose, onToast, onRe
     if (!open || tab !== "analytics") return;
     api.analytics().then(setAnalytics).catch(() => {});
   }, [open, tab]);
+
+  useEffect(() => {
+    if (!open || tab !== "users" || !isAdmin) return;
+    api.listUsers().then(setUsers).catch(() => {});
+  }, [open, tab, isAdmin]);
 
   if (!open) return null;
 
@@ -135,6 +145,16 @@ export function SettingsModal({ open, initialTab, status, onClose, onToast, onRe
             >
               Spend &amp; Cache Savings
             </button>
+            {isAdmin && (
+              <button
+                onClick={() => setTab("users")}
+                className={`flex-1 py-1 rounded-md font-medium transition-colors ${
+                  tab === "users" ? "bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)]" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                }`}
+              >
+                Users
+              </button>
+            )}
           </div>
         </div>
 
@@ -310,6 +330,79 @@ export function SettingsModal({ open, initialTab, status, onClose, onToast, onRe
                 ))}
               </div>
             </>
+          ) : tab === "users" ? (
+            <div className="space-y-4">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!newUsername.trim() || newUserPass.length < 6) return;
+                  try {
+                    await api.createUser(newUsername.trim(), newUserPass, newUserRole);
+                    setNewUsername("");
+                    setNewUserPass("");
+                    setUsers(await api.listUsers());
+                    onToast("User created");
+                  } catch (err: any) {
+                    onToast(err.message || "Could not create user");
+                  }
+                }}
+                className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-2.5"
+              >
+                <div className="font-semibold">Add User Account</div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Username"
+                    value={newUsername}
+                    onChange={(e) => setNewUsername(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] focus:outline-none focus:border-[var(--primary)]"
+                  />
+                  <input
+                    type="password"
+                    placeholder="Password (6+ chars)"
+                    value={newUserPass}
+                    onChange={(e) => setNewUserPass(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] focus:outline-none focus:border-[var(--primary)]"
+                  />
+                  <select
+                    value={newUserRole}
+                    onChange={(e) => setNewUserRole(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)]"
+                  >
+                    <option value="user">user</option>
+                    <option value="admin">admin</option>
+                  </select>
+                </div>
+                <button type="submit" className="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold">
+                  Create User
+                </button>
+              </form>
+
+              <div className="space-y-2">
+                {users.map((u) => (
+                  <div key={u.id} className="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold">{u.username}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono text-[var(--muted-foreground)]">{u.role}</span>
+                    </div>
+                    <button
+                      onClick={async () => {
+                        try {
+                          await api.deleteUser(u.id);
+                          setUsers((prev) => prev.filter((x) => x.id !== u.id));
+                          onToast("User removed");
+                        } catch (err: any) {
+                          onToast(err.message || "Cannot remove user");
+                        }
+                      }}
+                      className="px-2 py-1 rounded hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--error)]"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
           ) : (
             <div className="space-y-4">
               {analytics ? (
