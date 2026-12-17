@@ -8,28 +8,27 @@
 
 ---
 
-## Deploy on Unraid (Terminal Commands)
+## Deploy on Unraid (1-Line Template Install)
 
-SSH into your Unraid server (or open the Unraid Web Terminal) and run:
+Run this in your Unraid terminal to pull the template directly into **Docker → Add Container**:
 
 ```bash
-# 1. Clone your Loom repository
-mkdir -p /mnt/user/appdata/loom-src
-cd /mnt/user/appdata/loom-src
-git clone https://github.com/z354prance/loom.git .
-
-# 2. Build the single Docker container (includes React UI, FastAPI, Git, Node, Python, Playwright/Chromium)
-docker build -t loom:latest .
-
-# 3. Install the Unraid Docker template
-mkdir -p /boot/config/plugins/dockerMan/templates-user
-cp unraid/loom.xml /boot/config/plugins/dockerMan/templates-user/my-loom.xml
+curl -fsSL https://raw.githubusercontent.com/z354prance/loom/main/unraid/loom.xml -o /boot/config/plugins/dockerMan/templates-user/my-loom.xml
 ```
 
 Then in the **Unraid Web UI → Docker → Add Container**:
-1. Select the **`loom`** template from the **Template** dropdown.
-2. Adjust `/mnt/user/appdata/loom` (ideally on an NVMe cache pool) and port `8484` if needed.
+1. Select **`loom`** from the **Template** dropdown.
+2. Point `/data` to `/mnt/user/appdata/loom` (ideally on an NVMe cache pool) and adjust port `8484` if needed.
 3. Click **Apply** and open `http://<UNRAID_IP>:8484`.
+
+### Alternative: Build Locally on Unraid
+
+```bash
+mkdir -p /mnt/user/appdata/loom-src
+cd /mnt/user/appdata/loom-src
+git clone https://github.com/z354prance/loom.git .
+docker build -t ghcr.io/z354prance/loom:latest .
+```
 
 ### Or Run Directly from Terminal
 
