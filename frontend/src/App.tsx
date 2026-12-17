@@ -29,6 +29,9 @@ export default function App() {
   const [summary, setSummary] = useState("");
   const [mode, setMode] = useState<ModeId>("auto");
   const [sending, setSending] = useState(false);
+  const [streamingText, setStreamingText] = useState("");
+  const [streamingModel, setStreamingModel] = useState("");
+  const [streamingStatus, setStreamingStatus] = useState("");
 
   const [sidebarOpen, setSidebarOpen] = useState(window.innerWidth >= 768);
   const [canvasOpen, setCanvasOpen] = useState(false);
@@ -162,6 +165,9 @@ export default function App() {
   async function handleSend(prompt: string) {
     if (!activeTaskId) return;
     setSending(true);
+    setStreamingText("");
+    setStreamingModel("Loom");
+    setStreamingStatus("Routing...");
     const optimistic: Message = {
       id: `opt-${Date.now()}`,
       task_id: activeTaskId,
@@ -177,12 +183,25 @@ export default function App() {
     };
     setMessages((prev) => [...prev, optimistic]);
     try {
-      await api.sendMessage(activeTaskId, prompt, mode);
+      await api.streamMessage(activeTaskId, prompt, mode, (ev) => {
+        if (ev.type === "status") {
+          setStreamingStatus(ev.text || "");
+        } else if (ev.type === "route") {
+          setStreamingModel(ev.model || "Loom");
+          setStreamingStatus("");
+        } else if (ev.type === "delta") {
+          setStreamingText((prev) => prev + (ev.content || ""));
+        } else if (ev.type === "error") {
+          showToast(ev.message || "Stream error");
+        }
+      });
       await Promise.all([loadTaskDetail(activeTaskId), refreshStatus()]);
     } catch (err: any) {
       showToast(err.message || "Request failed");
     } finally {
       setSending(false);
+      setStreamingText("");
+      setStreamingStatus("");
     }
   }
 
@@ -252,6 +271,9 @@ export default function App() {
           <ChatStream
             messages={messages}
             sending={sending}
+            streamingText={streamingText}
+            streamingModel={streamingModel}
+            streamingStatus={streamingStatus}
             onStarterPrompt={handleSend}
             onEscalate={async (msgId) => {
               if (!activeTaskId) return;

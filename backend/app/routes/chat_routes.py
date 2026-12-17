@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from .. import auth
@@ -179,6 +180,30 @@ async def send_message(task_id: str, payload: SendMessagePayload, user: dict = D
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
     return await agent.run_turn(user=user, task=dict(task), user_prompt=payload.prompt, mode=payload.mode)
+
+
+@router.post("/tasks/{task_id}/stream")
+async def stream_message(task_id: str, payload: SendMessagePayload, user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        task = conn.execute(
+            "SELECT * FROM tasks WHERE id = ? AND user_id = ?", (task_id, user["id"])
+        ).fetchone()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    task_dict = dict(task)
+
+    async def event_generator():
+        try:
+            async for ev in agent.run_turn_stream(user=user, task=task_dict, user_prompt=payload.prompt, mode=payload.mode):
+                yield f"data: {json.dumps(ev)}\n\n"
+        except Exception as exc:
+            yield f"data: {json.dumps({'type': 'error', 'message': str(exc)})}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("/tasks/{task_id}/messages/{msg_id}/escalate")

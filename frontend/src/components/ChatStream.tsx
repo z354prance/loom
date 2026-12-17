@@ -1,9 +1,13 @@
 import { useEffect, useRef } from "react";
 import type { Approval, Message, ToolLog } from "../types";
+import { MarkdownContent } from "./MarkdownContent";
 
 interface Props {
   messages: Message[];
   sending: boolean;
+  streamingText: string;
+  streamingModel: string;
+  streamingStatus: string;
   onStarterPrompt: (prompt: string) => void;
   onEscalate: (msgId: string) => void;
   onUndo: (msgId: string) => void;
@@ -21,6 +25,9 @@ const STARTERS = [
 export function ChatStream({
   messages,
   sending,
+  streamingText,
+  streamingModel,
+  streamingStatus,
   onStarterPrompt,
   onEscalate,
   onUndo,
@@ -31,7 +38,7 @@ export function ChatStream({
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length, sending]);
+  }, [messages.length, sending, streamingText]);
 
   if (messages.length === 0) {
     return (
@@ -98,8 +105,8 @@ export function ChatStream({
             </div>
 
             <div className="pl-3.5 space-y-3">
-              <div className={`text-sm leading-relaxed whitespace-pre-wrap ${msg.undone ? "line-through opacity-50" : ""}`}>
-                {msg.content}
+              <div className={msg.undone ? "line-through opacity-50" : ""}>
+                <MarkdownContent content={msg.content} />
               </div>
 
               {toolLogs.map((log, i) => (
@@ -177,9 +184,19 @@ export function ChatStream({
       })}
 
       {sending && (
-        <div className="max-w-2xl mx-auto flex items-center gap-2 text-xs text-[var(--muted-foreground)] pt-2">
-          <span className="w-1.5 h-1.5 rounded-full bg-[var(--primary)] animate-pulse" />
-          <span>Loom routing &amp; executing...</span>
+        <div className="max-w-2xl mx-auto space-y-2 pt-1">
+          <div className="flex items-center gap-2 text-xs">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--primary)] animate-pulse" />
+            <span className="font-semibold">{streamingModel || "Loom"}</span>
+            {streamingStatus && (
+              <span className="text-[var(--muted-foreground)] font-mono">{streamingStatus}</span>
+            )}
+          </div>
+          {streamingText && (
+            <div className="pl-3.5">
+              <MarkdownContent content={streamingText} />
+            </div>
+          )}
         </div>
       )}
       <div ref={bottomRef} />

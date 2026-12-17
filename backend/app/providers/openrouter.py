@@ -1,7 +1,9 @@
 """OpenRouter API client: credits, model catalog sync, chat with failover, and image generation."""
 
 import base64
+import json
 import uuid
+from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from typing import Any
 
@@ -152,6 +154,120 @@ async def chat_completion_with_failover(
                 }
             except Exception as exc:
                 last_error = exc
+                continue
+
+    raise RuntimeError(f"All models in tier failed: {last_error}")
+
+
+async def chat_completion_stream_with_failover(
+    models: list[str],
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None = None,
+    temperature: float = 0.3,
+    max_tokens: int = 4096,
+) -> AsyncIterator[dict[str, Any]]:
+    """Stream OpenRouter tokens with automatic tier failover before first token."""
+    settings = get_all_settings()
+    api_key = settings.get("openrouter_api_key", "").strip()
+    if not api_key:
+        raise RuntimeError("OpenRouter API key is not configured. Add it in Settings.")
+
+    last_error: Exception | None = None
+    async with httpx.AsyncClient(timeout=120.0) as client:
+        for model_id in models:
+            payload: dict[str, Any] = {
+                "model": model_id,
+                "messages": messages,
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+                "stream": True,
+                "usage": {"include": True},
+            }
+            if tools:
+                payload["tools"] = tools
+                payload["tool_choice"] = "auto"
+
+            emitted_any = False
+            content_parts: list[str] = []
+            tool_calls_map: dict[int, dict[str, Any]] = {}
+            usage: dict[str, Any] = {}
+            gen_id = ""
+            actual_model = model_id
+
+            try:
+                async with client.stream(
+                    "POST",
+                    f"{OPENROUTER_BASE}/chat/completions",
+                    headers=_headers(api_key),
+                    json=payload,
+                ) as resp:
+                    if resp.status_code in (429, 502, 503, 504):
+                        last_error = RuntimeError(f"{model_id} returned HTTP {resp.status_code}")
+                        continue
+                    resp.raise_for_status()
+                    async for line in resp.aiter_lines():
+                        if not line or not line.startswith("data:"):
+                            continue
+                        raw = line[5:].strip()
+                        if raw == "[DONE]":
+                            break
+                        try:
+                            chunk = json.loads(raw)
+                        except json.JSONDecodeError:
+                            continue
+                        if chunk.get("id"):
+                            gen_id = chunk["id"]
+                        if chunk.get("model"):
+                            actual_model = chunk["model"]
+                        if chunk.get("usage"):
+                            usage = chunk["usage"]
+                        choices = chunk.get("choices") or []
+                        if not choices:
+                            continue
+                        delta = choices[0].get("delta") or {}
+                        text_delta = delta.get("content")
+                        if text_delta:
+                            emitted_any = True
+                            content_parts.append(text_delta)
+                            yield {"type": "delta", "content": text_delta}
+                        for tc in delta.get("tool_calls") or []:
+                            emitted_any = True
+                            idx = int(tc.get("index", 0))
+                            entry = tool_calls_map.setdefault(
+                                idx,
+                                {"id": tc.get("id") or f"call_{idx}", "type": "function", "function": {"name": "", "arguments": ""}},
+                            )
+                            if tc.get("id"):
+                                entry["id"] = tc["id"]
+                            fn = tc.get("function") or {}
+                            if fn.get("name"):
+                                entry["function"]["name"] += fn["name"]
+                            if fn.get("arguments"):
+                                entry["function"]["arguments"] += fn["arguments"]
+
+                prompt_toks = int(usage.get("prompt_tokens") or 0)
+                cached_toks = int((usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0)
+                comp_toks = int(usage.get("completion_tokens") or 0)
+                cost = float(usage.get("cost") or 0.0)
+                cached_pct = int((cached_toks / prompt_toks) * 100) if prompt_toks > 0 else 0
+                ordered_tools = [tool_calls_map[k] for k in sorted(tool_calls_map.keys())]
+                yield {
+                    "type": "done",
+                    "generation_id": gen_id,
+                    "model": actual_model,
+                    "content": "".join(content_parts),
+                    "tool_calls": ordered_tools,
+                    "prompt_tokens": prompt_toks,
+                    "cached_tokens": cached_toks,
+                    "completion_tokens": comp_toks,
+                    "cached_pct": cached_pct,
+                    "cost_usd": cost,
+                }
+                return
+            except Exception as exc:
+                last_error = exc
+                if emitted_any:
+                    raise
                 continue
 
     raise RuntimeError(f"All models in tier failed: {last_error}")

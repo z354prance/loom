@@ -45,6 +45,40 @@ export const api = {
     req<{ task: Task; messages: any[]; xray: { tokens: any; memories: MemoryCard[]; summary: string } }>(`/api/tasks/${taskId}`),
   sendMessage: (taskId: string, prompt: string, mode: string) =>
     req<any>(`/api/tasks/${taskId}/messages`, { method: "POST", body: JSON.stringify({ prompt, mode }) }),
+  streamMessage: async (
+    taskId: string,
+    prompt: string,
+    mode: string,
+    onEvent: (ev: { type: string; [key: string]: any }) => void
+  ) => {
+    const res = await fetch(`/api/tasks/${taskId}/stream`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt, mode })
+    });
+    if (!res.ok || !res.body) {
+      throw new Error(`Stream failed (HTTP ${res.status})`);
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        const raw = line.slice(5).trim();
+        if (!raw) continue;
+        try {
+          onEvent(JSON.parse(raw));
+        } catch {}
+      }
+    }
+  },
   escalateMessage: (taskId: string, msgId: string) =>
     req<any>(`/api/tasks/${taskId}/messages/${msgId}/escalate`, { method: "POST" }),
   undoMessage: (taskId: string, msgId: string) =>

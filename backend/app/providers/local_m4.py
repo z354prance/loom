@@ -2,6 +2,7 @@
 
 import json
 import time
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
@@ -67,6 +68,45 @@ async def chat_completion(
             "usage": data.get("usage") or {},
             "cost_usd": 0.0,
         }
+
+
+async def chat_completion_stream(
+    messages: list[dict[str, Any]],
+    model: str | None = None,
+    temperature: float = 0.2,
+    max_tokens: int = 1600,
+    timeout: float = 60.0,
+) -> AsyncIterator[dict[str, Any]]:
+    """Stream tokens from the M4 Mac Mini OpenAI-compatible /v1 endpoint ($0.00)."""
+    settings = get_all_settings()
+    url = f"{_base_url(settings)}/chat/completions"
+    chosen_model = model or settings.get("local_model") or "qwen2.5:14b"
+    payload = {
+        "model": chosen_model,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        "stream": True,
+    }
+    full_text = ""
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        async with client.stream("POST", url, json=payload) as resp:
+            resp.raise_for_status()
+            async for line in resp.aiter_lines():
+                if not line or not line.startswith("data:"):
+                    continue
+                raw = line[5:].strip()
+                if raw == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(raw)
+                except json.JSONDecodeError:
+                    continue
+                delta = ((chunk.get("choices") or [{}])[0].get("delta") or {}).get("content")
+                if delta:
+                    full_text += delta
+                    yield {"type": "delta", "content": delta}
+    yield {"type": "done", "content": full_text, "model": chosen_model, "cost_usd": 0.0}
 
 
 async def get_embedding(text: str) -> list[float]:
