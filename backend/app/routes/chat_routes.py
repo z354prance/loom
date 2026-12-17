@@ -1,6 +1,7 @@
 """Projects, Tasks, Chat turns, Approvals, Undo, Escalation, and X-Ray compaction routes."""
 
 import json
+import shutil
 import subprocess
 import uuid
 from datetime import datetime, timezone
@@ -39,6 +40,11 @@ class ApprovalPayload(BaseModel):
 
 class UpdateSummaryPayload(BaseModel):
     summary: str
+
+
+class UpdateTaskPayload(BaseModel):
+    archived: bool | None = None
+    title: str | None = None
 
 
 @router.get("/projects")
@@ -104,6 +110,39 @@ def create_task(payload: CreateTaskPayload, user: dict = Depends(auth.get_curren
         )
         row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
     return dict(row)
+
+
+@router.patch("/tasks/{task_id}")
+def update_task(task_id: str, payload: UpdateTaskPayload, user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        task = conn.execute("SELECT * FROM tasks WHERE id = ? AND user_id = ?", (task_id, user["id"])).fetchone()
+        if not task:
+            raise HTTPException(status_code=404, detail="Task not found")
+        if payload.archived is not None:
+            conn.execute("UPDATE tasks SET archived = ? WHERE id = ?", (1 if payload.archived else 0, task_id))
+        if payload.title is not None and payload.title.strip():
+            conn.execute("UPDATE tasks SET title = ? WHERE id = ?", (payload.title.strip(), task_id))
+        updated = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    return dict(updated)
+
+
+@router.delete("/tasks/{task_id}")
+def delete_task(task_id: str, user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        task = conn.execute(
+            "SELECT project_id, workspace_path FROM tasks WHERE id = ? AND user_id = ?",
+            (task_id, user["id"]),
+        ).fetchone()
+        if not task:
+            raise HTTPException(status_code=404, detail="Task not found")
+        conn.execute("DELETE FROM tasks WHERE id = ? AND user_id = ?", (task_id, user["id"]))
+
+    if not task["project_id"] and task["workspace_path"]:
+        ws = Path(task["workspace_path"]).resolve()
+        ws_root = WORKSPACES_DIR.resolve()
+        if ws_root in ws.parents and ws.exists():
+            shutil.rmtree(ws, ignore_errors=True)
+    return {"ok": True}
 
 
 @router.get("/tasks/{task_id}")

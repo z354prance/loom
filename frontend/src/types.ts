@@ -24,6 +24,7 @@ export interface Task {
   route_label: string;
   compacted_summary: string;
   canvas_json: string;
+  archived?: number;
   updated_at: string;
 }
 

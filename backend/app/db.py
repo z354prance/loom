@@ -74,6 +74,7 @@ def init_db() -> None:
                 compacted_summary TEXT NOT NULL DEFAULT '',
                 compacted_up_to_idx INTEGER NOT NULL DEFAULT 0,
                 canvas_json TEXT NOT NULL DEFAULT '{"type":"none"}',
+                archived INTEGER NOT NULL DEFAULT 0,
                 updated_at TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
@@ -141,6 +142,10 @@ def init_db() -> None:
                 "INSERT OR IGNORE INTO settings (key, value_json) VALUES (?, ?)",
                 (k, json.dumps(v)),
             )
+        try:
+            conn.execute("ALTER TABLE tasks ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+        except sqlite3.OperationalError:
+            pass
 
 
 def get_all_settings() -> dict:

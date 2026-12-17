@@ -66,13 +66,14 @@ export default function App() {
   const bootstrap = useCallback(async () => {
     const [projs, taskList] = await Promise.all([api.listProjects(), api.listTasks(), refreshStatus()]);
     setProjects(projs);
-    if (taskList.length > 0) {
+    const activeList = taskList.filter((t) => !t.archived);
+    if (activeList.length > 0) {
       setTasks(taskList);
-      setActiveTaskId(taskList[0].id);
-      await loadTaskDetail(taskList[0].id);
+      setActiveTaskId(activeList[0].id);
+      await loadTaskDetail(activeList[0].id);
     } else {
       const created = await api.createTask("New Task", null);
-      setTasks([created]);
+      setTasks([created, ...taskList]);
       setActiveTaskId(created.id);
     }
   }, [loadTaskDetail, refreshStatus]);
@@ -124,6 +125,38 @@ export default function App() {
     setMessages([]);
     setCanvasOpen(false);
     await loadTaskDetail(created.id);
+  }
+
+  async function handleArchiveTask(taskId: string, archived: boolean) {
+    const updated = await api.updateTask(taskId, { archived });
+    const nextTasks = tasks.map((t) => (t.id === taskId ? updated : t));
+    setTasks(nextTasks);
+    showToast(archived ? "Chat archived" : "Chat restored");
+    if (archived && activeTaskId === taskId) {
+      const nextActive = nextTasks.find((t) => !t.archived);
+      if (nextActive) {
+        setActiveTaskId(nextActive.id);
+        await loadTaskDetail(nextActive.id);
+      } else {
+        await handleNewTask(null);
+      }
+    }
+  }
+
+  async function handleDeleteTask(taskId: string) {
+    await api.deleteTask(taskId);
+    const remaining = tasks.filter((t) => t.id !== taskId);
+    setTasks(remaining);
+    showToast("Chat deleted");
+    if (activeTaskId === taskId) {
+      const nextActive = remaining.find((t) => !t.archived);
+      if (nextActive) {
+        setActiveTaskId(nextActive.id);
+        await loadTaskDetail(nextActive.id);
+      } else {
+        await handleNewTask(null);
+      }
+    }
   }
 
   async function handleSend(prompt: string) {
@@ -198,6 +231,8 @@ export default function App() {
             if (window.innerWidth < 768) setSidebarOpen(false);
           }}
           onNewTask={handleNewTask}
+          onArchiveTask={handleArchiveTask}
+          onDeleteTask={handleDeleteTask}
           onCreateProject={async (name, repoUrl) => {
             const p = await api.createProject(name, repoUrl);
             setProjects((prev) => [p as any, ...prev]);

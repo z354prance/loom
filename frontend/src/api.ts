@@ -37,6 +37,10 @@ export const api = {
   listTasks: () => req<Task[]>("/api/tasks"),
   createTask: (title = "New Task", project_id: string | null = null) =>
     req<Task>("/api/tasks", { method: "POST", body: JSON.stringify({ title, project_id }) }),
+  updateTask: (taskId: string, patch: { archived?: boolean; title?: string }) =>
+    req<Task>(`/api/tasks/${taskId}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  deleteTask: (taskId: string) =>
+    req<{ ok: boolean }>(`/api/tasks/${taskId}`, { method: "DELETE" }),
   getTaskDetail: (taskId: string) =>
     req<{ task: Task; messages: any[]; xray: { tokens: any; memories: MemoryCard[]; summary: string } }>(`/api/tasks/${taskId}`),
   sendMessage: (taskId: string, prompt: string, mode: string) =>

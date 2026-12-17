@@ -9,6 +9,8 @@ interface Props {
   memoryCount: number;
   onSelectTask: (id: string) => void;
   onNewTask: (projectId?: string | null) => void;
+  onArchiveTask: (id: string, archived: boolean) => void;
+  onDeleteTask: (id: string) => void;
   onCreateProject: (name: string, repoUrl: string) => Promise<void>;
   onOpenXray: () => void;
 }
@@ -21,14 +23,20 @@ export function Sidebar({
   memoryCount,
   onSelectTask,
   onNewTask,
+  onArchiveTask,
+  onDeleteTask,
   onCreateProject,
   onOpenXray
 }: Props) {
   const [addingProj, setAddingProj] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
   const [projName, setProjName] = useState("");
   const [repoUrl, setRepoUrl] = useState("");
 
   if (!open) return null;
+
+  const activeTasks = tasks.filter((t) => !t.archived);
+  const archivedTasks = tasks.filter((t) => !!t.archived);
 
   async function submitProject(e: React.FormEvent) {
     e.preventDefault();
@@ -37,6 +45,63 @@ export function Sidebar({
     setProjName("");
     setRepoUrl("");
     setAddingProj(false);
+  }
+
+  function renderTaskRow(task: Task, isArchived: boolean) {
+    const active = task.id === activeTaskId;
+    return (
+      <div
+        key={task.id}
+        onClick={() => onSelectTask(task.id)}
+        className={`group relative w-full text-left px-2.5 py-2 rounded-lg text-xs transition-colors flex items-center justify-between gap-1.5 cursor-pointer ${
+          active ? "bg-[var(--card)] border border-[var(--border)] font-medium" : "hover:bg-[var(--card)]/50 text-[var(--muted-foreground)]"
+        }`}
+      >
+        {active && <span className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r bg-[var(--primary)]" />}
+        <span className="flex items-center gap-2 min-w-0">
+          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${task.total_cost_usd === 0 ? "bg-[var(--success)]" : "bg-[var(--primary)]"}`} />
+          <span className={`truncate text-[var(--foreground)] ${isArchived ? "opacity-70" : ""}`}>{task.title}</span>
+        </span>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <span className={`group-hover:hidden font-mono text-xs tabular-nums ${task.total_cost_usd === 0 ? "text-[var(--success)]" : "text-[var(--muted-foreground)]"}`}>
+            ${task.total_cost_usd.toFixed(3)}
+          </span>
+          <div className="hidden group-hover:flex items-center gap-0.5">
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onArchiveTask(task.id, !isArchived);
+              }}
+              title={isArchived ? "Restore task" : "Archive task"}
+              className="p-1 rounded hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+            >
+              {isArchived ? (
+                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+                </svg>
+              ) : (
+                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" />
+                </svg>
+              )}
+            </button>
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onDeleteTask(task.id);
+              }}
+              title="Delete task"
+              className="p-1 rounded hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--error)]"
+            >
+              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -57,29 +122,29 @@ export function Sidebar({
         <div>
           <div className="px-2 pb-1 text-xs font-medium text-[var(--muted-foreground)]">Quick Tasks</div>
           <div className="space-y-0.5">
-            {tasks.map((task) => {
-              const active = task.id === activeTaskId;
-              return (
-                <button
-                  key={task.id}
-                  onClick={() => onSelectTask(task.id)}
-                  className={`relative w-full text-left px-2.5 py-2 rounded-lg text-xs transition-colors flex items-center justify-between gap-2 ${
-                    active ? "bg-[var(--card)] border border-[var(--border)] font-medium" : "hover:bg-[var(--card)]/50 text-[var(--muted-foreground)]"
-                  }`}
-                >
-                  {active && <span className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r bg-[var(--primary)]" />}
-                  <span className="flex items-center gap-2 min-w-0">
-                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${task.total_cost_usd === 0 ? "bg-[var(--success)]" : "bg-[var(--primary)]"}`} />
-                    <span className="truncate text-[var(--foreground)]">{task.title}</span>
-                  </span>
-                  <span className={`font-mono text-xs shrink-0 tabular-nums ${task.total_cost_usd === 0 ? "text-[var(--success)]" : "text-[var(--muted-foreground)]"}`}>
-                    ${task.total_cost_usd.toFixed(3)}
-                  </span>
-                </button>
-              );
-            })}
+            {activeTasks.map((task) => renderTaskRow(task, false))}
+            {activeTasks.length === 0 && (
+              <div className="px-2 py-1 text-xs text-[var(--muted-foreground)]">No active tasks</div>
+            )}
           </div>
         </div>
+
+        {archivedTasks.length > 0 && (
+          <div>
+            <button
+              onClick={() => setShowArchived((v) => !v)}
+              className="w-full px-2 pb-1 flex items-center justify-between text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+            >
+              <span>Archived ({archivedTasks.length})</span>
+              <span className="font-mono">{showArchived ? "−" : "+"}</span>
+            </button>
+            {showArchived && (
+              <div className="space-y-0.5">
+                {archivedTasks.map((task) => renderTaskRow(task, true))}
+              </div>
+            )}
+          </div>
+        )}
 
         <div>
           <div className="px-2 pb-1 flex items-center justify-between text-xs font-medium text-[var(--muted-foreground)]">
