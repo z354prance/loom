@@ -12,7 +12,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from .. import auth
-from ..config import PROJECTS_DIR, WORKSPACES_DIR
+from ..config import MEDIA_DIR, PROJECTS_DIR, WORKSPACES_DIR
 from ..db import get_all_settings, get_db
 from ..services import agent, context
 from ..tools import workspace
@@ -33,6 +33,7 @@ class CreateTaskPayload(BaseModel):
 class SendMessagePayload(BaseModel):
     prompt: str
     mode: str = "auto"
+    attachments: list[dict] = []
 
 
 class ApprovalPayload(BaseModel):
@@ -179,7 +180,13 @@ async def send_message(task_id: str, payload: SendMessagePayload, user: dict = D
         ).fetchone()
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
-    return await agent.run_turn(user=user, task=dict(task), user_prompt=payload.prompt, mode=payload.mode)
+    return await agent.run_turn(
+        user=user,
+        task=dict(task),
+        user_prompt=payload.prompt,
+        mode=payload.mode,
+        attachments=payload.attachments,
+    )
 
 
 @router.post("/tasks/{task_id}/stream")
@@ -194,7 +201,13 @@ async def stream_message(task_id: str, payload: SendMessagePayload, user: dict =
 
     async def event_generator():
         try:
-            async for ev in agent.run_turn_stream(user=user, task=task_dict, user_prompt=payload.prompt, mode=payload.mode):
+            async for ev in agent.run_turn_stream(
+                user=user,
+                task=task_dict,
+                user_prompt=payload.prompt,
+                mode=payload.mode,
+                attachments=payload.attachments,
+            ):
                 yield f"data: {json.dumps(ev)}\n\n"
         except Exception as exc:
             yield f"data: {json.dumps({'type': 'error', 'message': str(exc)})}\n\n"
@@ -292,7 +305,23 @@ async def upload_file(task_id: str, file: UploadFile = File(...), user: dict = D
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
     safe_name = Path(file.filename or "upload.bin").name
+    raw_bytes = await file.read()
     dest = Path(task["workspace_path"]) / safe_name
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(await file.read())
-    return {"ok": True, "filename": safe_name, "path": str(dest)}
+    dest.write_bytes(raw_bytes)
+
+    ext = dest.suffix.lower()
+    is_image = ext in {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+    media_url = None
+    if is_image:
+        media_name = f"att-{uuid.uuid4().hex[:8]}-{safe_name}"
+        (MEDIA_DIR / media_name).write_bytes(raw_bytes)
+        media_url = f"/api/media/{media_name}"
+
+    return {
+        "ok": True,
+        "filename": safe_name,
+        "kind": "image" if is_image else "document",
+        "media_url": media_url,
+        "size_bytes": len(raw_bytes),
+    }

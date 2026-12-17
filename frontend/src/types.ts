@@ -1,5 +1,11 @@
 export type ModeId = "auto" | "local" | "fast" | "frontier" | "reasoning" | "image";
 
+export interface Attachment {
+  filename: string;
+  kind: "image" | "document";
+  media_url: string | null;
+}
+
 export interface User {
   id: string;
   username: string;

@@ -32,6 +32,7 @@ async def assemble_context(
     task: dict[str, Any],
     latest_user_prompt: str,
     project_name: str | None = None,
+    multimodal_user_content: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Assemble prompt messages + exact token breakdown for Context X-Ray."""
     system_text = build_pinned_system_prompt(
@@ -77,7 +78,10 @@ async def assemble_context(
     for m in recent_msgs:
         llm_messages.append({"role": m["role"], "content": m["content"]})
 
-    llm_messages.append({"role": "user", "content": latest_user_prompt})
+    if multimodal_user_content:
+        llm_messages.append({"role": "user", "content": multimodal_user_content})
+    else:
+        llm_messages.append({"role": "user", "content": latest_user_prompt})
 
     recent_tok = sum(estimate_tokens(m["content"]) for m in recent_msgs) + estimate_tokens(latest_user_prompt)
     tokens_breakdown = {

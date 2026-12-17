@@ -1,18 +1,64 @@
 """End-to-end agent turn execution: routing, tool loop, cost ledger, and async memory/compaction."""
 
 import asyncio
+import base64
 import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from ..db import get_db
 from ..providers import local_m4, openrouter
-from ..tools import registry, workspace
+from ..tools import registry, web, workspace
 from . import context, memory, router
 
 MAX_TOOL_STEPS = 8
+
+
+async def _prepare_attachments(
+    ws_path: str,
+    prompt: str,
+    attachments: list[dict[str, Any]] | None,
+) -> tuple[bool, str, list[dict[str, Any]] | None, str]:
+    """Process image & document attachments; distill large docs on M4 Mini for $0.00."""
+    if not attachments:
+        return False, prompt, None, ""
+
+    doc_sections: list[str] = []
+    image_blocks: list[dict[str, Any]] = []
+    labels: list[str] = []
+
+    for att in attachments:
+        fname = Path(str(att.get("filename", ""))).name
+        if not fname:
+            continue
+        fpath = Path(ws_path) / fname
+        if not fpath.exists():
+            continue
+        labels.append(fname)
+        ext = fpath.suffix.lower()
+        if ext in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
+            mime = "image/jpeg" if ext in {".jpg", ".jpeg"} else f"image/{ext.lstrip('.')}"
+            b64 = base64.b64encode(fpath.read_bytes()).decode("ascii")
+            image_blocks.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
+        else:
+            raw_doc = web.read_document(ws_path, fname)
+            if len(raw_doc) > 4000:
+                raw_doc = await local_m4.distill_text(f"document ({fname})", raw_doc)
+            doc_sections.append(f"[Attached Document: {fname}]\n{raw_doc}")
+
+    enriched_text = prompt
+    if doc_sections:
+        enriched_text = f"{prompt}\n\n" + "\n\n".join(doc_sections)
+
+    multimodal: list[dict[str, Any]] | None = None
+    if image_blocks:
+        multimodal = [{"type": "text", "text": enriched_text}, *image_blocks]
+
+    display_suffix = f"\n\n[Attached: {', '.join(labels)}]" if labels else ""
+    return bool(image_blocks), enriched_text, multimodal, display_suffix
 
 
 def _record_ledger(
@@ -80,12 +126,17 @@ async def run_turn(
     user_prompt: str,
     mode: str = "auto",
     save_user_message: bool = True,
+    attachments: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Execute a complete user turn and persist messages, costs, and canvas updates."""
     now = datetime.now(timezone.utc).isoformat()
     task_id = task["id"]
     ws_path = task["workspace_path"]
     project_name = None
+
+    has_images, enriched_prompt, multimodal_content, display_suffix = await _prepare_attachments(
+        ws_path, user_prompt, attachments
+    )
 
     if task.get("project_id"):
         with get_db() as conn:
@@ -98,23 +149,25 @@ async def run_turn(
         with get_db() as conn:
             conn.execute(
                 "INSERT INTO messages (id, task_id, role, content, created_at) VALUES (?, ?, 'user', ?, ?)",
-                (user_msg_id, task_id, user_prompt, now),
+                (user_msg_id, task_id, user_prompt + display_suffix, now),
             )
             if task["title"] in ("New Task", "New Scratchpad"):
                 new_title = user_prompt.strip()[:40] + ("…" if len(user_prompt.strip()) > 40 else "")
                 conn.execute("UPDATE tasks SET title = ?, updated_at = ? WHERE id = ?", (new_title, now, task_id))
 
     route = await router.route_prompt(
-        prompt=user_prompt,
+        prompt=enriched_prompt,
         requested_mode=mode,
         has_project=bool(task.get("project_id")),
+        has_image_attachment=has_images,
     )
 
     ctx = await context.assemble_context(
         user=user,
         task=task,
-        latest_user_prompt=user_prompt,
+        latest_user_prompt=enriched_prompt,
         project_name=project_name,
+        multimodal_user_content=multimodal_content,
     )
 
     # Direct Image Generation Tier
@@ -280,12 +333,19 @@ async def run_turn_stream(
     task: dict[str, Any],
     user_prompt: str,
     mode: str = "auto",
+    attachments: list[dict[str, Any]] | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """Stream a complete turn over SSE events: status, route, delta, tool, done, error."""
     now = datetime.now(timezone.utc).isoformat()
     task_id = task["id"]
     ws_path = task["workspace_path"]
     project_name = None
+
+    if attachments:
+        yield {"type": "status", "text": "Processing attachments..."}
+    has_images, enriched_prompt, multimodal_content, display_suffix = await _prepare_attachments(
+        ws_path, user_prompt, attachments
+    )
 
     if task.get("project_id"):
         with get_db() as conn:
@@ -297,7 +357,7 @@ async def run_turn_stream(
     with get_db() as conn:
         conn.execute(
             "INSERT INTO messages (id, task_id, role, content, created_at) VALUES (?, ?, 'user', ?, ?)",
-            (user_msg_id, task_id, user_prompt, now),
+            (user_msg_id, task_id, user_prompt + display_suffix, now),
         )
         if task["title"] in ("New Task", "New Scratchpad"):
             new_title = user_prompt.strip()[:40] + ("…" if len(user_prompt.strip()) > 40 else "")
@@ -305,15 +365,17 @@ async def run_turn_stream(
 
     yield {"type": "status", "text": "Routing & retrieving memories..."}
     route = await router.route_prompt(
-        prompt=user_prompt,
+        prompt=enriched_prompt,
         requested_mode=mode,
         has_project=bool(task.get("project_id")),
+        has_image_attachment=has_images,
     )
     ctx = await context.assemble_context(
         user=user,
         task=task,
-        latest_user_prompt=user_prompt,
+        latest_user_prompt=enriched_prompt,
         project_name=project_name,
+        multimodal_user_content=multimodal_content,
     )
 
     if route["tier"] == "image":

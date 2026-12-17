@@ -1,4 +1,4 @@
-import type { AppSettings, MemoryCard, Project, SystemStatus, Task } from "./types";
+import type { AppSettings, Attachment, MemoryCard, Project, SystemStatus, Task } from "./types";
 
 async function req<T>(url: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {
@@ -43,19 +43,23 @@ export const api = {
     req<{ ok: boolean }>(`/api/tasks/${taskId}`, { method: "DELETE" }),
   getTaskDetail: (taskId: string) =>
     req<{ task: Task; messages: any[]; xray: { tokens: any; memories: MemoryCard[]; summary: string } }>(`/api/tasks/${taskId}`),
-  sendMessage: (taskId: string, prompt: string, mode: string) =>
-    req<any>(`/api/tasks/${taskId}/messages`, { method: "POST", body: JSON.stringify({ prompt, mode }) }),
+  sendMessage: (taskId: string, prompt: string, mode: string, attachments: Attachment[] = []) =>
+    req<any>(`/api/tasks/${taskId}/messages`, {
+      method: "POST",
+      body: JSON.stringify({ prompt, mode, attachments })
+    }),
   streamMessage: async (
     taskId: string,
     prompt: string,
     mode: string,
+    attachments: Attachment[],
     onEvent: (ev: { type: string; [key: string]: any }) => void
   ) => {
     const res = await fetch(`/api/tasks/${taskId}/stream`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt, mode })
+      body: JSON.stringify({ prompt, mode, attachments })
     });
     if (!res.ok || !res.body) {
       throw new Error(`Stream failed (HTTP ${res.status})`);
@@ -94,7 +98,10 @@ export const api = {
   uploadFile: (taskId: string, file: File) => {
     const fd = new FormData();
     fd.append("file", file);
-    return req<{ ok: boolean; filename: string }>(`/api/tasks/${taskId}/upload`, { method: "POST", body: fd });
+    return req<{ ok: boolean; filename: string; kind: "image" | "document"; media_url: string | null }>(
+      `/api/tasks/${taskId}/upload`,
+      { method: "POST", body: fd }
+    );
   },
 
   listMemories: () => req<MemoryCard[]>("/api/memories"),

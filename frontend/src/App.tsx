@@ -9,7 +9,7 @@ import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { TopHud } from "./components/TopHud";
 import { XrayDrawer } from "./components/XrayDrawer";
-import type { MemoryCard, Message, ModeId, Project, SystemStatus, Task, TokenBreakdown } from "./types";
+import type { Attachment, MemoryCard, Message, ModeId, Project, SystemStatus, Task, TokenBreakdown } from "./types";
 
 const DEFAULT_TOKENS: TokenBreakdown = { system: 420, memories: 0, summary: 0, recent: 0 };
 
@@ -162,17 +162,18 @@ export default function App() {
     }
   }
 
-  async function handleSend(prompt: string) {
+  async function handleSend(prompt: string, attachments: Attachment[] = []) {
     if (!activeTaskId) return;
     setSending(true);
     setStreamingText("");
     setStreamingModel("Loom");
     setStreamingStatus("Routing...");
+    const attSuffix = attachments.length > 0 ? `\n\n[Attached: ${attachments.map((a) => a.filename).join(", ")}]` : "";
     const optimistic: Message = {
       id: `opt-${Date.now()}`,
       task_id: activeTaskId,
       role: "user",
-      content: prompt,
+      content: prompt + attSuffix,
       model_used: "",
       cost_usd: 0,
       cached_pct: 0,
@@ -183,7 +184,7 @@ export default function App() {
     };
     setMessages((prev) => [...prev, optimistic]);
     try {
-      await api.streamMessage(activeTaskId, prompt, mode, (ev) => {
+      await api.streamMessage(activeTaskId, prompt, mode, attachments, (ev) => {
         if (ev.type === "status") {
           setStreamingStatus(ev.text || "");
         } else if (ev.type === "route") {
@@ -309,9 +310,10 @@ export default function App() {
             onModeChange={setMode}
             onSend={handleSend}
             onUpload={async (file) => {
-              if (!activeTaskId) return;
-              await api.uploadFile(activeTaskId, file);
-              showToast(`Uploaded ${file.name} to workspace`);
+              if (!activeTaskId) return null;
+              const res = await api.uploadFile(activeTaskId, file);
+              showToast(`Attached ${res.filename}`);
+              return { filename: res.filename, kind: res.kind, media_url: res.media_url };
             }}
           />
         </main>

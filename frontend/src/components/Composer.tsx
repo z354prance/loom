@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { ModeId } from "../types";
+import type { Attachment, ModeId } from "../types";
 
 const MODES: { id: ModeId; label: string }[] = [
   { id: "auto", label: "Auto" },
@@ -14,35 +14,117 @@ interface Props {
   mode: ModeId;
   sending: boolean;
   onModeChange: (m: ModeId) => void;
-  onSend: (prompt: string) => void;
-  onUpload: (file: File) => void;
+  onSend: (prompt: string, attachments: Attachment[]) => void;
+  onUpload: (file: File) => Promise<Attachment | null>;
 }
 
 export function Composer({ mode, sending, onModeChange, onSend, onUpload }: Props) {
   const [text, setText] = useState("");
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  async function handleFiles(files: FileList | File[]) {
+    const list = Array.from(files);
+    if (list.length === 0) return;
+    setUploading(true);
+    try {
+      for (const f of list) {
+        const uploaded = await onUpload(f);
+        if (uploaded) {
+          setAttachments((prev) => [...prev, uploaded]);
+        }
+      }
+    } finally {
+      setUploading(false);
+    }
+  }
 
   function submit() {
     const clean = text.trim();
-    if (!clean || sending) return;
+    if ((!clean && attachments.length === 0) || sending || uploading) return;
+    const promptToSend = clean || "Analyze the attached file(s).";
+    const attached = [...attachments];
     setText("");
-    onSend(clean);
+    setAttachments([]);
+    onSend(promptToSend, attached);
   }
 
   return (
     <div className="shrink-0 px-4 sm:px-6 pb-4 pt-1">
-      <div className="max-w-2xl mx-auto rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3 space-y-2.5 bevel-panel composer-focus transition-all">
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          if (e.dataTransfer.files?.length) {
+            handleFiles(e.dataTransfer.files);
+          }
+        }}
+        className={`max-w-2xl mx-auto rounded-2xl border bg-[var(--card)] p-3 space-y-2.5 bevel-panel composer-focus transition-all ${
+          dragging ? "border-[var(--primary)] ring-1 ring-[var(--primary)]" : "border-[var(--border)]"
+        }`}
+      >
+        {(attachments.length > 0 || uploading) && (
+          <div className="flex flex-wrap items-center gap-2 pb-1">
+            {attachments.map((att, idx) => (
+              <div
+                key={`${att.filename}-${idx}`}
+                className="flex items-center gap-2 px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs"
+              >
+                {att.kind === "image" && att.media_url ? (
+                  <img src={att.media_url} alt={att.filename} className="w-6 h-6 rounded object-cover" />
+                ) : (
+                  <span className="px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono text-[11px] text-[var(--muted-foreground)]">
+                    DOC
+                  </span>
+                )}
+                <span className="max-w-[140px] truncate">{att.filename}</span>
+                <button
+                  onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                  className="text-[var(--muted-foreground)] hover:text-[var(--error)]"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+            {uploading && (
+              <span className="text-xs text-[var(--muted-foreground)] font-mono">Uploading...</span>
+            )}
+          </div>
+        )}
+
         <textarea
           rows={2}
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => {
+            const items = e.clipboardData?.items;
+            if (!items) return;
+            const imgs: File[] = [];
+            for (const item of Array.from(items)) {
+              if (item.type.startsWith("image/")) {
+                const f = item.getAsFile();
+                if (f) imgs.push(f);
+              }
+            }
+            if (imgs.length > 0) {
+              e.preventDefault();
+              handleFiles(imgs);
+            }
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               submit();
             }
           }}
-          placeholder="Ask anything, paste logs, or press Ctrl+K for commands..."
+          placeholder="Ask anything, drop files/PDFs, paste screenshots (Ctrl+V), or press Ctrl+K..."
           className="w-full bg-transparent text-sm text-[var(--foreground)] placeholder-[var(--placeholder)] resize-none focus:outline-none leading-relaxed"
         />
 
@@ -67,16 +149,16 @@ export function Composer({ mode, sending, onModeChange, onSend, onUpload }: Prop
             <input
               ref={fileRef}
               type="file"
+              multiple
               className="hidden"
               onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) onUpload(f);
+                if (e.target.files?.length) handleFiles(e.target.files);
                 e.target.value = "";
               }}
             />
             <button
               onClick={() => fileRef.current?.click()}
-              title="Upload file to workspace"
+              title="Attach file, PDF, or image"
               className="p-1.5 rounded-lg hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
@@ -85,7 +167,7 @@ export function Composer({ mode, sending, onModeChange, onSend, onUpload }: Prop
             </button>
             <button
               onClick={submit}
-              disabled={sending || !text.trim()}
+              disabled={sending || uploading || (!text.trim() && attachments.length === 0)}
               title="Send (Enter)"
               className="w-7 h-7 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 disabled:opacity-40 flex items-center justify-center shrink-0"
             >
