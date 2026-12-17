@@ -1,0 +1,313 @@
+import { useCallback, useEffect, useState } from "react";
+import { api } from "./api";
+import { AuthScreen } from "./components/AuthScreen";
+import { CanvasPane } from "./components/CanvasPane";
+import { ChatStream } from "./components/ChatStream";
+import { CommandPalette, type CommandItem } from "./components/CommandPalette";
+import { Composer } from "./components/Composer";
+import { SettingsModal } from "./components/SettingsModal";
+import { Sidebar } from "./components/Sidebar";
+import { TopHud } from "./components/TopHud";
+import { XrayDrawer } from "./components/XrayDrawer";
+import type { MemoryCard, Message, ModeId, Project, SystemStatus, Task, TokenBreakdown } from "./types";
+
+const DEFAULT_TOKENS: TokenBreakdown = { system: 420, memories: 0, summary: 0, recent: 0 };
+
+export default function App() {
+  const [authState, setAuthState] = useState<{ checked: boolean; needsSetup: boolean; authenticated: boolean }>({
+    checked: false,
+    needsSetup: false,
+    authenticated: false
+  });
+  const [status, setStatus] = useState<SystemStatus | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [tokens, setTokens] = useState<TokenBreakdown>(DEFAULT_TOKENS);
+  const [xrayMemories, setXrayMemories] = useState<MemoryCard[]>([]);
+  const [summary, setSummary] = useState("");
+  const [mode, setMode] = useState<ModeId>("auto");
+  const [sending, setSending] = useState(false);
+
+  const [sidebarOpen, setSidebarOpen] = useState(window.innerWidth >= 768);
+  const [canvasOpen, setCanvasOpen] = useState(false);
+  const [xrayOpen, setXrayOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
+
+  const showToast = useCallback((text: string) => {
+    const id = Date.now();
+    setToasts((prev) => [...prev, { id, text }]);
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 2600);
+  }, []);
+
+  const refreshStatus = useCallback(async () => {
+    try {
+      const s = await api.status();
+      setStatus(s);
+    } catch {}
+  }, []);
+
+  const loadTaskDetail = useCallback(async (taskId: string) => {
+    const detail = await api.getTaskDetail(taskId);
+    setMessages(detail.messages);
+    setTokens(detail.xray.tokens);
+    setXrayMemories(detail.xray.memories);
+    setSummary(detail.xray.summary);
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? detail.task : t)));
+    try {
+      const c = JSON.parse(detail.task.canvas_json || '{"type":"none"}');
+      if (c.type && c.type !== "none") setCanvasOpen(true);
+    } catch {}
+  }, []);
+
+  const bootstrap = useCallback(async () => {
+    const [projs, taskList] = await Promise.all([api.listProjects(), api.listTasks(), refreshStatus()]);
+    setProjects(projs);
+    if (taskList.length > 0) {
+      setTasks(taskList);
+      setActiveTaskId(taskList[0].id);
+      await loadTaskDetail(taskList[0].id);
+    } else {
+      const created = await api.createTask("New Task", null);
+      setTasks([created]);
+      setActiveTaskId(created.id);
+    }
+  }, [loadTaskDetail, refreshStatus]);
+
+  useEffect(() => {
+    api.authStatus().then((res) => {
+      setAuthState({ checked: true, needsSetup: res.needs_setup, authenticated: res.authenticated });
+      if (res.authenticated) bootstrap();
+    });
+  }, [bootstrap]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+      } else if (e.key === "Escape") {
+        setCmdOpen(false);
+        setXrayOpen(false);
+        setSettingsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  if (!authState.checked) {
+    return <div className="h-full flex items-center justify-center text-xs text-[var(--muted-foreground)]">Loading Loom...</div>;
+  }
+
+  if (!authState.authenticated) {
+    return (
+      <AuthScreen
+        needsSetup={authState.needsSetup}
+        onSuccess={() => {
+          setAuthState({ checked: true, needsSetup: false, authenticated: true });
+          bootstrap();
+        }}
+      />
+    );
+  }
+
+  const activeTask = tasks.find((t) => t.id === activeTaskId) || null;
+
+  async function handleNewTask(projectId: string | null = null) {
+    const created = await api.createTask("New Task", projectId);
+    setTasks((prev) => [created, ...prev]);
+    setActiveTaskId(created.id);
+    setMessages([]);
+    setCanvasOpen(false);
+    await loadTaskDetail(created.id);
+  }
+
+  async function handleSend(prompt: string) {
+    if (!activeTaskId) return;
+    setSending(true);
+    const optimistic: Message = {
+      id: `opt-${Date.now()}`,
+      task_id: activeTaskId,
+      role: "user",
+      content: prompt,
+      model_used: "",
+      cost_usd: 0,
+      cached_pct: 0,
+      tool_logs_json: "[]",
+      approval_json: null,
+      undone: 0,
+      created_at: new Date().toISOString()
+    };
+    setMessages((prev) => [...prev, optimistic]);
+    try {
+      await api.sendMessage(activeTaskId, prompt, mode);
+      await Promise.all([loadTaskDetail(activeTaskId), refreshStatus()]);
+    } catch (err: any) {
+      showToast(err.message || "Request failed");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const commands: CommandItem[] = [
+    { label: "New Task", hint: "Task", run: () => handleNewTask(null) },
+    { label: "Open Context X-Ray & Memory", hint: "Inspector", run: () => setXrayOpen(true) },
+    {
+      label: "Compact Context on M4 Mini ($0.00)",
+      hint: "Save Tokens",
+      run: async () => {
+        if (!activeTaskId) return;
+        await api.compactTask(activeTaskId);
+        await loadTaskDetail(activeTaskId);
+        showToast("Compacted context on M4 Mini ($0.00)");
+      }
+    },
+    { label: "Switch Mode → M4 Local ($0)", hint: "Mode", run: () => { setMode("local"); showToast("Mode: M4 Local ($0)"); } },
+    { label: "Switch Mode → Frontier Code", hint: "Mode", run: () => { setMode("frontier"); showToast("Mode: Code"); } },
+    { label: "Toggle Canvas", hint: "View", run: () => setCanvasOpen((v) => !v) },
+    { label: "Open Settings & Model Tiers", hint: "Settings", run: () => setSettingsOpen(true) }
+  ];
+
+  return (
+    <div className="h-full flex flex-col overflow-hidden ambient-glow">
+      <TopHud
+        status={status}
+        activeTask={activeTask}
+        tokens={tokens}
+        onToggleSidebar={() => setSidebarOpen((v) => !v)}
+        onToggleCanvas={() => setCanvasOpen((v) => !v)}
+        onOpenXray={() => setXrayOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenCmd={() => setCmdOpen(true)}
+      />
+
+      <div className="flex-1 flex min-h-0 relative overflow-hidden">
+        <Sidebar
+          open={sidebarOpen}
+          tasks={tasks}
+          projects={projects}
+          activeTaskId={activeTaskId}
+          memoryCount={status?.memory_count ?? 0}
+          onSelectTask={(id) => {
+            setActiveTaskId(id);
+            loadTaskDetail(id);
+            if (window.innerWidth < 768) setSidebarOpen(false);
+          }}
+          onNewTask={handleNewTask}
+          onCreateProject={async (name, repoUrl) => {
+            const p = await api.createProject(name, repoUrl);
+            setProjects((prev) => [p as any, ...prev]);
+            showToast(`Project '${p.name}' created`);
+          }}
+          onOpenXray={() => setXrayOpen(true)}
+        />
+
+        <main className="flex-1 flex flex-col min-w-0 relative">
+          <div className="shrink-0 px-5 py-2 border-b border-[var(--border)] flex items-center justify-between gap-3">
+            <h1 className="text-sm font-semibold truncate">{activeTask?.title || "Loom"}</h1>
+            <span className="text-xs font-mono text-[var(--muted-foreground)] truncate hidden sm:block">
+              {activeTask?.route_label || "Auto · Ready"}
+            </span>
+          </div>
+
+          <ChatStream
+            messages={messages}
+            sending={sending}
+            onStarterPrompt={handleSend}
+            onEscalate={async (msgId) => {
+              if (!activeTaskId) return;
+              setSending(true);
+              try {
+                await api.escalateMessage(activeTaskId, msgId);
+                await Promise.all([loadTaskDetail(activeTaskId), refreshStatus()]);
+              } finally {
+                setSending(false);
+              }
+            }}
+            onUndo={async (msgId) => {
+              if (!activeTaskId) return;
+              await api.undoMessage(activeTaskId, msgId);
+              await loadTaskDetail(activeTaskId);
+              showToast("Reverted turn checkpoint");
+            }}
+            onApproval={async (msgId, approve) => {
+              if (!activeTaskId) return;
+              await api.resolveApproval(activeTaskId, msgId, approve);
+              await loadTaskDetail(activeTaskId);
+              showToast(approve ? "Command approved" : "Command cancelled");
+            }}
+            onCopy={(txt) => {
+              navigator.clipboard?.writeText(txt);
+              showToast("Copied to clipboard");
+            }}
+          />
+
+          <Composer
+            mode={mode}
+            sending={sending}
+            onModeChange={setMode}
+            onSend={handleSend}
+            onUpload={async (file) => {
+              if (!activeTaskId) return;
+              await api.uploadFile(activeTaskId, file);
+              showToast(`Uploaded ${file.name} to workspace`);
+            }}
+          />
+        </main>
+
+        <CanvasPane
+          open={canvasOpen}
+          canvasJson={activeTask?.canvas_json || '{"type":"none"}'}
+          onClose={() => setCanvasOpen(false)}
+        />
+      </div>
+
+      <XrayDrawer
+        open={xrayOpen}
+        tokens={tokens}
+        memories={xrayMemories}
+        summary={summary}
+        onClose={() => setXrayOpen(false)}
+        onDeleteMemory={async (id) => {
+          await api.deleteMemory(id);
+          if (activeTaskId) await loadTaskDetail(activeTaskId);
+          await refreshStatus();
+          showToast("Memory removed");
+        }}
+        onCompactNow={async () => {
+          if (!activeTaskId) return;
+          await api.compactTask(activeTaskId);
+          await loadTaskDetail(activeTaskId);
+          showToast("Compacted context on M4 Mini ($0.00)");
+        }}
+        onSaveSummary={async (txt) => {
+          if (!activeTaskId) return;
+          await api.updateSummary(activeTaskId, txt);
+        }}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        status={status}
+        onClose={() => setSettingsOpen(false)}
+        onToast={showToast}
+        onRefreshStatus={refreshStatus}
+      />
+
+      <CommandPalette open={cmdOpen} commands={commands} onClose={() => setCmdOpen(false)} />
+
+      <div className="fixed bottom-4 right-4 z-50 space-y-2 pointer-events-none">
+        {toasts.map((t) => (
+          <div key={t.id} className="px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] bevel-panel text-xs font-medium flex items-center gap-2">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)]" />
+            <span>{t.text}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

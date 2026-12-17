@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>loom</Name>
+  <Repository>loom:latest</Repository>
+  <Registry/>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support/>
+  <Project>https://github.com/z354prance/loom</Project>
+  <Overview>Loom is a single-container OpenRouter + Local M4 Mac Mini AI harness with live pre-paid credit &amp; per-task spend tracking, cache-friendly context compaction, semantic memory, Git/code workspaces, image generation, and headless Chromium.</Overview>
+  <Category>Productivity: Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8484]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/z354prance/loom/main/unraid/loom.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/walkxhub/dashboard-icons/master/svg/open-webui.svg</Icon>
+  <ExtraParams/>
+  <PostArgs/>
+  <CPUset/>
+  <DateInstalled/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires/>
+  <Config Name="Web UI Port" Target="8484" Default="8484" Mode="tcp" Description="Loom Web UI and API port" Type="Port" Display="always" Required="true" Mask="false">8484</Config>
+  <Config Name="App Data Volume" Target="/data" Default="/mnt/user/appdata/loom" Mode="rw" Description="Persistent SQLite DB, Projects, Workspaces, and Media" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/loom</Config>
+  <Config Name="M4 Mac Mini URL (Optional)" Target="LOOM_OLLAMA_URL" Default="http://192.168.1.100:11434/v1" Mode="" Description="OpenAI-compatible /v1 endpoint on your M4 Mac Mini (Ollama or MLX). Can also be set in the UI." Type="Variable" Display="always" Required="false" Mask="false">http://192.168.1.100:11434/v1</Config>
+  <Config Name="OpenRouter API Key (Optional)" Target="LOOM_OPENROUTER_API_KEY" Default="" Mode="" Description="Your OpenRouter API key (can also be pasted in Settings UI)." Type="Variable" Display="always" Required="false" Mask="true"/>
+  <Config Name="Timezone" Target="TZ" Default="America/Chicago" Mode="" Description="Container timezone" Type="Variable" Display="advanced" Required="false" Mask="false">America/Chicago</Config>
+</Container>

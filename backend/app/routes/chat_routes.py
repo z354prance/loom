@@ -1,0 +1,234 @@
+"""Projects, Tasks, Chat turns, Approvals, Undo, Escalation, and X-Ray compaction routes."""
+
+import json
+import subprocess
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from pydantic import BaseModel
+
+from .. import auth
+from ..config import PROJECTS_DIR, WORKSPACES_DIR
+from ..db import get_all_settings, get_db
+from ..services import agent, context
+from ..tools import workspace
+
+router = APIRouter(prefix="/api", tags=["chat"])
+
+
+class CreateProjectPayload(BaseModel):
+    name: str
+    repo_url: str = ""
+
+
+class CreateTaskPayload(BaseModel):
+    title: str = "New Task"
+    project_id: str | None = None
+
+
+class SendMessagePayload(BaseModel):
+    prompt: str
+    mode: str = "auto"
+
+
+class ApprovalPayload(BaseModel):
+    approve: bool
+
+
+class UpdateSummaryPayload(BaseModel):
+    summary: str
+
+
+@router.get("/projects")
+def list_projects(user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM projects WHERE user_id = ? ORDER BY created_at DESC", (user["id"],)
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+@router.post("/projects")
+def create_project(payload: CreateProjectPayload, user: dict = Depends(auth.get_current_user)):
+    proj_id = str(uuid.uuid4())
+    safe_name = "".join(c for c in payload.name.strip() if c.isalnum() or c in "-_.").strip(".") or f"proj-{proj_id[:6]}"
+    ws_path = PROJECTS_DIR / safe_name
+    ws_path.mkdir(parents=True, exist_ok=True)
+    if payload.repo_url.strip():
+        subprocess.run(["git", "clone", payload.repo_url.strip(), str(ws_path)], capture_output=True)
+    else:
+        workspace.ensure_git_repo(str(ws_path))
+
+    now = datetime.now(timezone.utc).isoformat()
+    with get_db() as conn:
+        conn.execute(
+            "INSERT INTO projects (id, user_id, name, repo_url, workspace_path, branch, created_at) VALUES (?, ?, ?, ?, ?, 'main', ?)",
+            (proj_id, user["id"], safe_name, payload.repo_url.strip(), str(ws_path), now),
+        )
+    return {"id": proj_id, "name": safe_name, "workspace_path": str(ws_path), "branch": "main"}
+
+
+@router.get("/tasks")
+def list_tasks(user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM tasks WHERE user_id = ? ORDER BY updated_at DESC", (user["id"],)
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+@router.post("/tasks")
+def create_task(payload: CreateTaskPayload, user: dict = Depends(auth.get_current_user)):
+    task_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+    ws_path = str(WORKSPACES_DIR / f"task-{task_id[:8]}")
+    if payload.project_id:
+        with get_db() as conn:
+            prow = conn.execute(
+                "SELECT workspace_path FROM projects WHERE id = ? AND user_id = ?",
+                (payload.project_id, user["id"]),
+            ).fetchone()
+            if prow:
+                ws_path = prow["workspace_path"]
+    Path(ws_path).mkdir(parents=True, exist_ok=True)
+
+    with get_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO tasks (id, user_id, project_id, title, workspace_path, updated_at, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (task_id, user["id"], payload.project_id, payload.title, ws_path, now, now),
+        )
+        row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    return dict(row)
+
+
+@router.get("/tasks/{task_id}")
+async def get_task_detail(task_id: str, user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        task = conn.execute(
+            "SELECT * FROM tasks WHERE id = ? AND user_id = ?", (task_id, user["id"])
+        ).fetchone()
+        if not task:
+            raise HTTPException(status_code=404, detail="Task not found")
+        msgs = conn.execute(
+            "SELECT * FROM messages WHERE task_id = ? ORDER BY created_at ASC", (task_id,)
+        ).fetchall()
+
+    task_dict = dict(task)
+    ctx = await context.assemble_context(user=user, task=task_dict, latest_user_prompt="")
+    return {
+        "task": task_dict,
+        "messages": [dict(m) for m in msgs],
+        "xray": {
+            "tokens": ctx["tokens"],
+            "memories": ctx["memories"],
+            "summary": task_dict["compacted_summary"],
+        },
+    }
+
+
+@router.post("/tasks/{task_id}/messages")
+async def send_message(task_id: str, payload: SendMessagePayload, user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        task = conn.execute(
+            "SELECT * FROM tasks WHERE id = ? AND user_id = ?", (task_id, user["id"])
+        ).fetchone()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return await agent.run_turn(user=user, task=dict(task), user_prompt=payload.prompt, mode=payload.mode)
+
+
+@router.post("/tasks/{task_id}/messages/{msg_id}/escalate")
+async def escalate_message(task_id: str, msg_id: str, user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        task = conn.execute("SELECT * FROM tasks WHERE id = ? AND user_id = ?", (task_id, user["id"])).fetchone()
+        msgs = conn.execute(
+            "SELECT * FROM messages WHERE task_id = ? ORDER BY created_at ASC", (task_id,)
+        ).fetchall()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    # Find the preceding user message
+    last_user_prompt = ""
+    for m in msgs:
+        if m["id"] == msg_id:
+            break
+        if m["role"] == "user":
+            last_user_prompt = m["content"]
+    if not last_user_prompt:
+        raise HTTPException(status_code=400, detail="No user prompt found to escalate")
+    return await agent.run_turn(
+        user=user,
+        task=dict(task),
+        user_prompt=last_user_prompt,
+        mode="frontier",
+        save_user_message=False,
+    )
+
+
+@router.post("/tasks/{task_id}/messages/{msg_id}/undo")
+def undo_message(task_id: str, msg_id: str, user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        task = conn.execute("SELECT * FROM tasks WHERE id = ? AND user_id = ?", (task_id, user["id"])).fetchone()
+        msg = conn.execute("SELECT * FROM messages WHERE id = ? AND task_id = ?", (msg_id, task_id)).fetchone()
+        if not task or not msg:
+            raise HTTPException(status_code=404, detail="Message not found")
+        reverted = workspace.git_undo(task["workspace_path"], msg["git_sha"])
+        conn.execute("UPDATE messages SET undone = 1 WHERE id = ?", (msg_id,))
+    return {"ok": True, "git_reverted": reverted}
+
+
+@router.post("/tasks/{task_id}/messages/{msg_id}/approval")
+def resolve_approval(task_id: str, msg_id: str, payload: ApprovalPayload, user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        task = conn.execute("SELECT * FROM tasks WHERE id = ? AND user_id = ?", (task_id, user["id"])).fetchone()
+        msg = conn.execute("SELECT * FROM messages WHERE id = ? AND task_id = ?", (msg_id, task_id)).fetchone()
+        if not task or not msg or not msg["approval_json"]:
+            raise HTTPException(status_code=404, detail="Approval not found")
+        approval = json.loads(msg["approval_json"])
+        if payload.approve:
+            settings = get_all_settings()
+            res = workspace.run_command(task["workspace_path"], approval["command"], settings.get("github_token", ""))
+            approval["status"] = "approved"
+            approval["output"] = res["output"]
+        else:
+            approval["status"] = "cancelled"
+        conn.execute("UPDATE messages SET approval_json = ? WHERE id = ?", (json.dumps(approval), msg_id))
+    return {"ok": True, "approval": approval}
+
+
+@router.post("/tasks/{task_id}/compact")
+async def compact_task(task_id: str, user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        task = conn.execute("SELECT id FROM tasks WHERE id = ? AND user_id = ?", (task_id, user["id"])).fetchone()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return await context.compact_task_history(task_id, force=True)
+
+
+@router.put("/tasks/{task_id}/summary")
+def update_summary(task_id: str, payload: UpdateSummaryPayload, user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        cur = conn.execute(
+            "UPDATE tasks SET compacted_summary = ? WHERE id = ? AND user_id = ?",
+            (payload.summary, task_id, user["id"]),
+        )
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Task not found")
+    return {"ok": True}
+
+
+@router.post("/tasks/{task_id}/upload")
+async def upload_file(task_id: str, file: UploadFile = File(...), user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        task = conn.execute("SELECT workspace_path FROM tasks WHERE id = ? AND user_id = ?", (task_id, user["id"])).fetchone()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    safe_name = Path(file.filename or "upload.bin").name
+    dest = Path(task["workspace_path"]) / safe_name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(await file.read())
+    return {"ok": True, "filename": safe_name, "path": str(dest)}

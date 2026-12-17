@@ -1,0 +1,196 @@
+import { useEffect, useState } from "react";
+import { api } from "../api";
+import type { AppSettings, SystemStatus } from "../types";
+
+interface Props {
+  open: boolean;
+  status: SystemStatus | null;
+  onClose: () => void;
+  onToast: (msg: string) => void;
+  onRefreshStatus: () => void;
+}
+
+const BIAS_LABELS: Record<number, string> = {
+  1: "Max Savings",
+  2: "Lean Savings",
+  3: "Balanced",
+  4: "Quality Leaning",
+  5: "Max Quality"
+};
+
+export function SettingsModal({ open, status, onClose, onToast, onRefreshStatus }: Props) {
+  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [apiKey, setApiKey] = useState("");
+  const [localUrl, setLocalUrl] = useState("");
+  const [localModel, setLocalModel] = useState("");
+  const [githubToken, setGithubToken] = useState("");
+  const [bias, setBias] = useState(3);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    api.getSettings().then((s) => {
+      setSettings(s);
+      setLocalUrl(s.local_url);
+      setLocalModel(s.local_model);
+      setBias(s.bias);
+    }).catch(() => {});
+  }, [open]);
+
+  if (!open) return null;
+
+  async function save() {
+    setSaving(true);
+    try {
+      await api.saveSettings({
+        openrouter_api_key: apiKey.trim() || undefined,
+        local_url: localUrl.trim(),
+        local_model: localModel.trim(),
+        github_token: githubToken.trim() || undefined,
+        bias
+      });
+      setApiKey("");
+      setGithubToken("");
+      onToast("Settings saved");
+      onRefreshStatus();
+      onClose();
+    } catch (err: any) {
+      onToast(err.message || "Failed to save");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function syncCatalog() {
+    try {
+      const res = await api.syncCatalog();
+      onToast(`Synced ${res.synced_count} OpenRouter models`);
+    } catch (err: any) {
+      onToast(err.message || "Catalog sync failed");
+    }
+  }
+
+  return (
+    <div onClick={(e) => e.target === e.currentTarget && onClose()} className="fixed inset-0 bg-black/55 backdrop-blur-sm z-40 flex items-center justify-center p-3">
+      <div className="w-full max-w-xl max-h-[90vh] bg-[var(--card)] border border-[var(--border)] bevel-panel rounded-2xl flex flex-col overflow-hidden shadow-2xl">
+        <div className="px-5 py-4 border-b border-[var(--border)] flex items-center justify-between">
+          <div>
+            <h2 className="text-sm font-semibold">Loom Settings &amp; Model Tiers</h2>
+            <p className="text-xs text-[var(--muted-foreground)] mt-0.5">Minimal config · Auto-failover enabled</p>
+          </div>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-[var(--secondary)] text-[var(--muted-foreground)]">
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-1.5">
+              <div className="flex items-center justify-between font-semibold">
+                <span>OpenRouter API</span>
+                <span className={`px-2 py-0.5 rounded-full ${status?.credits.configured ? "bg-[var(--success)]/15 text-[var(--success)]" : "bg-[var(--warning)]/15 text-[var(--warning)]"}`}>
+                  {status?.credits.configured ? "Connected" : "Needs Key"}
+                </span>
+              </div>
+              <input
+                type="password"
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder={settings?.openrouter_api_key_masked || "sk-or-v1-..."}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-mono focus:outline-none focus:border-[var(--primary)]"
+              />
+            </div>
+
+            <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-1.5">
+              <div className="flex items-center justify-between font-semibold">
+                <span>M4 Mac Mini (24GB)</span>
+                <span className={`px-2 py-0.5 rounded-full ${status?.m4_mini.online ? "bg-[var(--success)]/15 text-[var(--success)]" : "bg-[var(--warning)]/15 text-[var(--warning)]"}`}>
+                  {status?.m4_mini.online ? `${status.m4_mini.latency_ms}ms LAN` : "Offline"}
+                </span>
+              </div>
+              <input
+                type="text"
+                value={localUrl}
+                onChange={(e) => setLocalUrl(e.target.value)}
+                placeholder="http://192.168.1.100:11434/v1"
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-mono focus:outline-none focus:border-[var(--primary)]"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-1">
+              <label className="font-semibold">Local Model ID</label>
+              <input
+                type="text"
+                value={localModel}
+                onChange={(e) => setLocalModel(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-mono focus:outline-none focus:border-[var(--primary)]"
+              />
+            </div>
+            <div className="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-1">
+              <label className="font-semibold">GitHub Token (Optional)</label>
+              <input
+                type="password"
+                value={githubToken}
+                onChange={(e) => setGithubToken(e.target.value)}
+                placeholder={settings?.github_token_masked || "ghp_..."}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-mono focus:outline-none focus:border-[var(--primary)]"
+              />
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold">Auto-Router Cost / Quality Bias</span>
+              <span className="px-2 py-0.5 rounded-full bg-[var(--primary)]/15 text-[var(--primary)] font-mono font-medium">
+                {BIAS_LABELS[bias]}
+              </span>
+            </div>
+            <input
+              type="range"
+              min={1}
+              max={5}
+              value={bias}
+              onChange={(e) => setBias(Number(e.target.value))}
+              className="w-full accent-[var(--primary)] cursor-pointer"
+            />
+            <div className="flex justify-between text-[var(--muted-foreground)]">
+              <span>Max Savings (M4 Heavy)</span>
+              <span>Max Quality (Frontier)</span>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <h3 className="font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Curated Tiers</h3>
+              <button onClick={syncCatalog} className="px-2.5 py-1 rounded-md border border-[var(--border)] hover:bg-[var(--secondary)] font-medium">
+                Sync OpenRouter Catalog
+              </button>
+            </div>
+            {settings && Object.entries(settings.tiers).map(([key, tier]) => (
+              <div key={key} className="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                <span className="font-semibold">{tier.label}</span>
+                <div className="font-mono text-[var(--muted-foreground)] sm:text-right">
+                  <div className="text-[var(--foreground)]">{tier.primary}</div>
+                  <div className="opacity-75">Fallback: {tier.fallbacks.join(", ")}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="px-5 py-3 border-t border-[var(--border)] flex justify-end gap-2">
+          <button onClick={onClose} className="px-3 py-1.5 rounded-lg border border-[var(--border)] text-xs hover:bg-[var(--secondary)]">
+            Cancel
+          </button>
+          <button onClick={save} disabled={saving} className="px-4 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold hover:opacity-90">
+            {saving ? "Saving..." : "Save Settings"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

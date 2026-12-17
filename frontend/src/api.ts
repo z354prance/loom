@@ -1,0 +1,64 @@
+import type { AppSettings, MemoryCard, Project, SystemStatus, Task } from "./types";
+
+async function req<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const res = await fetch(url, {
+    credentials: "include",
+    headers: {
+      ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+      ...(options.headers || {})
+    },
+    ...options
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(err.detail || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+export const api = {
+  authStatus: () => req<{ needs_setup: boolean; authenticated: boolean; user: any }>("/api/auth/status"),
+  setupAdmin: (username: string, password: string) =>
+    req<{ ok: boolean; user: any }>("/api/auth/setup", { method: "POST", body: JSON.stringify({ username, password }) }),
+  login: (username: string, password: string) =>
+    req<{ ok: boolean; user: any }>("/api/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
+  logout: () => req<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
+
+  status: () => req<SystemStatus>("/api/status"),
+  getSettings: () => req<AppSettings>("/api/settings"),
+  saveSettings: (patch: Record<string, unknown>) =>
+    req<{ ok: boolean }>("/api/settings", { method: "PUT", body: JSON.stringify(patch) }),
+  syncCatalog: () => req<{ synced_count: number; synced_at: string }>("/api/catalog/sync", { method: "POST" }),
+
+  listProjects: () => req<Project[]>("/api/projects"),
+  createProject: (name: string, repo_url = "") =>
+    req<Project>("/api/projects", { method: "POST", body: JSON.stringify({ name, repo_url }) }),
+
+  listTasks: () => req<Task[]>("/api/tasks"),
+  createTask: (title = "New Task", project_id: string | null = null) =>
+    req<Task>("/api/tasks", { method: "POST", body: JSON.stringify({ title, project_id }) }),
+  getTaskDetail: (taskId: string) =>
+    req<{ task: Task; messages: any[]; xray: { tokens: any; memories: MemoryCard[]; summary: string } }>(`/api/tasks/${taskId}`),
+  sendMessage: (taskId: string, prompt: string, mode: string) =>
+    req<any>(`/api/tasks/${taskId}/messages`, { method: "POST", body: JSON.stringify({ prompt, mode }) }),
+  escalateMessage: (taskId: string, msgId: string) =>
+    req<any>(`/api/tasks/${taskId}/messages/${msgId}/escalate`, { method: "POST" }),
+  undoMessage: (taskId: string, msgId: string) =>
+    req<{ ok: boolean }>(`/api/tasks/${taskId}/messages/${msgId}/undo`, { method: "POST" }),
+  resolveApproval: (taskId: string, msgId: string, approve: boolean) =>
+    req<{ ok: boolean }>(`/api/tasks/${taskId}/messages/${msgId}/approval`, {
+      method: "POST",
+      body: JSON.stringify({ approve })
+    }),
+  compactTask: (taskId: string) => req<any>(`/api/tasks/${taskId}/compact`, { method: "POST" }),
+  updateSummary: (taskId: string, summary: string) =>
+    req<{ ok: boolean }>(`/api/tasks/${taskId}/summary`, { method: "PUT", body: JSON.stringify({ summary }) }),
+  uploadFile: (taskId: string, file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return req<{ ok: boolean; filename: string }>(`/api/tasks/${taskId}/upload`, { method: "POST", body: fd });
+  },
+
+  listMemories: () => req<MemoryCard[]>("/api/memories"),
+  deleteMemory: (id: string) => req<{ ok: boolean }>(`/api/memories/${id}`, { method: "DELETE" })
+};

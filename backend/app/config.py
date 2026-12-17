@@ -1,0 +1,68 @@
+"""Loom configuration and curated default model tiers."""
+
+import os
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
+DATA_DIR = Path(os.getenv("LOOM_DATA_DIR", str(BASE_DIR / "data")))
+DB_PATH = DATA_DIR / "loom.db"
+PROJECTS_DIR = DATA_DIR / "projects"
+WORKSPACES_DIR = DATA_DIR / "workspaces"
+MEDIA_DIR = DATA_DIR / "media"
+
+STATIC_DIR = Path(os.getenv("LOOM_STATIC_DIR", str(BASE_DIR / "frontend" / "dist")))
+
+DEFAULT_OLLAMA_URL = os.getenv("LOOM_OLLAMA_URL", "http://localhost:11434/v1")
+DEFAULT_OPENROUTER_KEY = os.getenv("LOOM_OPENROUTER_API_KEY", "")
+DEFAULT_LOCAL_MODEL = os.getenv("LOOM_LOCAL_MODEL", "qwen2.5:14b")
+DEFAULT_EMBED_MODEL = os.getenv("LOOM_EMBED_MODEL", "nomic-embed-text")
+
+SESSION_COOKIE_NAME = "loom_session"
+SESSION_TTL_SECONDS = 60 * 60 * 24 * 30  # 30 days
+
+DEFAULT_TIERS = {
+    "local": {
+        "label": "Local (Free)",
+        "primary": DEFAULT_LOCAL_MODEL,
+        "fallbacks": ["google/gemini-2.5-flash-lite", "openai/gpt-4o-mini"],
+    },
+    "fast": {
+        "label": "Fast Cloud",
+        "primary": "google/gemini-2.5-flash",
+        "fallbacks": ["openai/gpt-4o-mini", "anthropic/claude-3.5-haiku"],
+    },
+    "frontier": {
+        "label": "Frontier / Code",
+        "primary": "anthropic/claude-sonnet-4",
+        "fallbacks": ["openai/gpt-4.1", "google/gemini-2.5-pro"],
+    },
+    "reasoning": {
+        "label": "Deep Reasoning",
+        "primary": "openai/o3-mini",
+        "fallbacks": ["deepseek/deepseek-r1", "anthropic/claude-sonnet-4"],
+    },
+    "image": {
+        "label": "Image Gen",
+        "primary": "google/gemini-2.5-flash-image-preview",
+        "fallbacks": ["black-forest-labs/flux-1.1-pro"],
+    },
+}
+
+DEFAULT_SETTINGS = {
+    "openrouter_api_key": DEFAULT_OPENROUTER_KEY,
+    "local_url": DEFAULT_OLLAMA_URL,
+    "local_model": DEFAULT_LOCAL_MODEL,
+    "embed_model": DEFAULT_EMBED_MODEL,
+    "github_token": "",
+    "bias": 3,  # 1 (Max Savings) -> 5 (Max Quality)
+    "soft_task_cap_usd": 0.50,
+    "tiers": DEFAULT_TIERS,
+    "smart_nudge_dismissed": False,
+    "last_catalog_sync": None,
+}
+
+
+def ensure_directories() -> None:
+    """Create persistent data directories on startup."""
+    for d in (DATA_DIR, PROJECTS_DIR, WORKSPACES_DIR, MEDIA_DIR):
+        d.mkdir(parents=True, exist_ok=True)
