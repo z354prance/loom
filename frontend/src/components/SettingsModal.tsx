@@ -57,6 +57,7 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
   const [snipLabel, setSnipLabel] = useState("");
   const [snipPrompt, setSnipPrompt] = useState("");
   const [backupCount, setBackupCount] = useState(0);
+  const [webhookUrl, setWebhookUrl] = useState("");
 
   const [users, setUsers] = useState<{ id: string; username: string; role: string; created_at: string }[]>([]);
   const [newUsername, setNewUsername] = useState("");
@@ -76,6 +77,7 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
       setSoftCap(String(s.soft_task_cap_usd ?? 0.5));
       setBias(s.bias);
       setImageDirector(s.image_director_enabled ?? true);
+      setWebhookUrl(s.webhook_url || "");
       setTiers(s.tiers || {});
     }).catch(() => {});
     api.listCatalog("").then(setCatalogModels).catch(() => {});
@@ -120,6 +122,7 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
         soft_task_cap_usd: capVal,
         bias,
         image_director_enabled: imageDirector,
+        webhook_url: webhookUrl.trim(),
         tiers
       });
       setApiKey("");
@@ -706,6 +709,47 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
                       </button>
                     </div>
                   ))}
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-2.5">
+                <div>
+                  <div className="font-semibold">Webhook Notifications (Discord / ntfy / HTTP)</div>
+                  <div className="text-[var(--muted-foreground)]">Get pinged when scheduled automations finish</div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="url"
+                    value={webhookUrl}
+                    onChange={(e) => setWebhookUrl(e.target.value)}
+                    placeholder="https://discord.com/api/webhooks/... or https://ntfy.sh/loom"
+                    className="flex-1 px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-mono focus:outline-none focus:border-[var(--primary)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await api.saveSettings({ webhook_url: webhookUrl.trim() });
+                      onToast("Webhook URL saved");
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--secondary)] font-medium"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await api.saveSettings({ webhook_url: webhookUrl.trim() });
+                        const res = await api.testWebhook();
+                        onToast(`Webhook sent (${res.detail})`);
+                      } catch (err: any) {
+                        onToast(err.message || "Webhook test failed");
+                      }
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold"
+                  >
+                    Test
+                  </button>
                 </div>
               </div>
 

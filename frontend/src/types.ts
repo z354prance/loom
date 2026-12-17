@@ -132,6 +132,7 @@ export interface AppSettings {
   soft_task_cap_usd: number;
   tiers: Record<string, TierConfig>;
   image_director_enabled?: boolean;
+  webhook_url?: string;
   smart_nudge_dismissed: boolean;
   last_catalog_sync: string | null;
 }

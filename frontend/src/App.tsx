@@ -374,6 +374,13 @@ export default function App() {
               await loadTaskDetail(activeTaskId);
               showToast("Reverted turn checkpoint");
             }}
+            onFork={async (msgId) => {
+              if (!activeTaskId) return;
+              const forked = await api.forkMessage(activeTaskId, msgId);
+              setTasks((prev) => [forked, ...prev]);
+              setActiveTaskId(forked.id);
+              showToast("Branched into new task");
+            }}
             onApproval={async (msgId, approve) => {
               if (!activeTaskId) return;
               await api.resolveApproval(activeTaskId, msgId, approve);

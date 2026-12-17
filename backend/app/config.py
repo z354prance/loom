@@ -70,6 +70,7 @@ DEFAULT_SETTINGS = {
     "mcp_servers": [],
     "snippets": DEFAULT_SNIPPETS,
     "automations": [],
+    "webhook_url": "",
     "last_db_backup": None,
     "smart_nudge_dismissed": False,
     "last_catalog_sync": None,

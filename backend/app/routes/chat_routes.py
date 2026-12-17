@@ -276,6 +276,80 @@ def undo_message(task_id: str, msg_id: str, user: dict = Depends(auth.get_curren
     return {"ok": True, "git_reverted": reverted}
 
 
+@router.post("/tasks/{task_id}/messages/{msg_id}/fork")
+def fork_message(task_id: str, msg_id: str, user: dict = Depends(auth.get_current_user)):
+    """Branch a conversation into a new task up through the selected message."""
+    with get_db() as conn:
+        task = conn.execute("SELECT * FROM tasks WHERE id = ? AND user_id = ?", (task_id, user["id"])).fetchone()
+        if not task:
+            raise HTTPException(status_code=404, detail="Task not found")
+        msgs = conn.execute(
+            "SELECT * FROM messages WHERE task_id = ? ORDER BY created_at ASC", (task_id,)
+        ).fetchall()
+
+        kept = []
+        found = False
+        for m in msgs:
+            kept.append(m)
+            if m["id"] == msg_id:
+                found = True
+                break
+        if not found:
+            raise HTTPException(status_code=404, detail="Message not found")
+
+        new_task_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc).isoformat()
+        ws_path = task["workspace_path"]
+        if not task["project_id"]:
+            ws_path = str(WORKSPACES_DIR / f"fork-{new_task_id[:8]}")
+            Path(ws_path).mkdir(parents=True, exist_ok=True)
+
+        conn.execute(
+            """
+            INSERT INTO tasks (
+                id, user_id, project_id, title, workspace_path,
+                compacted_summary, canvas_json, updated_at, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                new_task_id,
+                user["id"],
+                task["project_id"],
+                f"{task['title']} (Fork)",
+                ws_path,
+                task["compacted_summary"],
+                task["canvas_json"],
+                now,
+                now,
+            ),
+        )
+        for m in kept:
+            conn.execute(
+                """
+                INSERT INTO messages (
+                    id, task_id, role, content, model_used, cost_usd,
+                    cached_pct, tool_logs_json, approval_json, git_sha, undone, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    str(uuid.uuid4()),
+                    new_task_id,
+                    m["role"],
+                    m["content"],
+                    m["model_used"],
+                    0.0,
+                    m["cached_pct"],
+                    m["tool_logs_json"],
+                    m["approval_json"],
+                    m["git_sha"],
+                    m["undone"],
+                    m["created_at"],
+                ),
+            )
+        new_row = conn.execute("SELECT * FROM tasks WHERE id = ?", (new_task_id,)).fetchone()
+    return dict(new_row)
+
+
 @router.post("/tasks/{task_id}/messages/{msg_id}/approval")
 def resolve_approval(task_id: str, msg_id: str, payload: ApprovalPayload, user: dict = Depends(auth.get_current_user)):
     with get_db() as conn:

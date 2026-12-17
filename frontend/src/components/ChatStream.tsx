@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Approval, Message, ToolLog } from "../types";
 import { MarkdownContent } from "./MarkdownContent";
 
@@ -11,6 +11,7 @@ interface Props {
   onStarterPrompt: (prompt: string) => void;
   onEscalate: (msgId: string) => void;
   onUndo: (msgId: string) => void;
+  onFork: (msgId: string) => void;
   onApproval: (msgId: string, approve: boolean) => void;
   onCopy: (text: string) => void;
 }
@@ -31,10 +32,35 @@ export function ChatStream({
   onStarterPrompt,
   onEscalate,
   onUndo,
+  onFork,
   onApproval,
   onCopy
 }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const hasTts = typeof window !== "undefined" && "speechSynthesis" in window;
+
+  useEffect(() => {
+    return () => {
+      window.speechSynthesis?.cancel();
+    };
+  }, []);
+
+  function toggleSpeak(msgId: string, content: string) {
+    if (!hasTts) return;
+    if (speakingId === msgId) {
+      window.speechSynthesis.cancel();
+      setSpeakingId(null);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const clean = content.replace(/```[\s\S]*?```/g, " code block ").replace(/[#*_`>\[\]]/g, "");
+    const utter = new SpeechSynthesisUtterance(clean);
+    utter.onend = () => setSpeakingId(null);
+    utter.onerror = () => setSpeakingId(null);
+    setSpeakingId(msgId);
+    window.speechSynthesis.speak(utter);
+  }
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -160,6 +186,20 @@ export function ChatStream({
                   className="px-2 py-1 rounded-md hover:bg-[var(--secondary)] text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                 >
                   Copy
+                </button>
+                {hasTts && (
+                  <button
+                    onClick={() => toggleSpeak(msg.id, msg.content)}
+                    className="px-2 py-1 rounded-md hover:bg-[var(--secondary)] text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  >
+                    {speakingId === msg.id ? "Stop Audio" : "Read"}
+                  </button>
+                )}
+                <button
+                  onClick={() => onFork(msg.id)}
+                  className="px-2 py-1 rounded-md hover:bg-[var(--secondary)] text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                >
+                  ⑂ Fork
                 </button>
                 {isFree && (
                   <button

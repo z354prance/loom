@@ -26,6 +26,7 @@ class SettingsPatch(BaseModel):
     soft_task_cap_usd: float | None = None
     tiers: dict[str, Any] | None = None
     image_director_enabled: bool | None = None
+    webhook_url: str | None = None
     smart_nudge_dismissed: bool | None = None
 
 
@@ -478,3 +479,11 @@ async def import_backup(payload: BackupImportPayload, user: dict = Depends(auth.
             if k in payload.settings:
                 set_setting(k, payload.settings[k])
     return {"ok": True, "imported_memories": imported_memories}
+
+
+@router.post("/webhook/test")
+async def test_webhook(user: dict = Depends(auth.get_current_user)):
+    ok, detail = await scheduler.send_webhook("Loom Test Notification", "Webhook notifications are connected!")
+    if not ok:
+        raise HTTPException(status_code=400, detail=detail)
+    return {"ok": True, "detail": detail}

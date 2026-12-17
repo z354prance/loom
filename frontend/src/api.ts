@@ -85,6 +85,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload)
     }),
+  testWebhook: () => req<{ ok: boolean; detail: string }>("/api/webhook/test", { method: "POST" }),
 
   listProjects: () => req<Project[]>("/api/projects"),
   createProject: (name: string, repo_url = "") =>
@@ -147,6 +148,8 @@ export const api = {
     req<any>(`/api/tasks/${taskId}/messages/${msgId}/escalate`, { method: "POST" }),
   undoMessage: (taskId: string, msgId: string) =>
     req<{ ok: boolean }>(`/api/tasks/${taskId}/messages/${msgId}/undo`, { method: "POST" }),
+  forkMessage: (taskId: string, msgId: string) =>
+    req<Task>(`/api/tasks/${taskId}/messages/${msgId}/fork`, { method: "POST" }),
   resolveApproval: (taskId: string, msgId: string, approve: boolean) =>
     req<{ ok: boolean }>(`/api/tasks/${taskId}/messages/${msgId}/approval`, {
       method: "POST",

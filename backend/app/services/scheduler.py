@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 from ..config import BACKUPS_DIR, DB_PATH, WORKSPACES_DIR
 from ..db import get_all_settings, get_db, set_setting
 from . import agent
@@ -31,6 +33,27 @@ def create_sqlite_backup() -> str:
 
     set_setting("last_db_backup", datetime.now(timezone.utc).isoformat())
     return dest.name
+
+
+async def send_webhook(title: str, body: str) -> tuple[bool, str]:
+    """Send a notification to Discord, ntfy, or a generic HTTP webhook."""
+    url = str(get_all_settings().get("webhook_url") or "").strip()
+    if not url:
+        return False, "Webhook URL not configured"
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            if "discord.com/api/webhooks" in url or "discordapp.com/api/webhooks" in url:
+                resp = await client.post(url, json={"content": f"**{title}**\n{body[:1800]}"})
+            elif "ntfy" in url:
+                resp = await client.post(url, content=body[:1800].encode("utf-8"), headers={"Title": title})
+            else:
+                resp = await client.post(
+                    url,
+                    json={"title": title, "text": body[:1800], "content": f"{title}: {body[:1800]}"},
+                )
+        return resp.status_code < 400, f"HTTP {resp.status_code}"
+    except Exception as exc:
+        return False, str(exc)
 
 
 async def run_automation(auto: dict[str, Any]) -> str:
@@ -75,6 +98,10 @@ async def run_automation(auto: dict[str, Any]) -> str:
             a["last_run_at"] = datetime.now(timezone.utc).isoformat()
             a["last_task_id"] = task_id
     set_setting("automations", automations)
+    try:
+        await send_webhook(f"Loom Auto: {auto.get('name', 'Task')}", f"Completed scheduled task '{title}'.")
+    except Exception:
+        pass
     return task_id
 
 
