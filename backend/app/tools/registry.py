@@ -5,6 +5,7 @@ from typing import Any
 
 from ..db import get_all_settings
 from ..providers import local_m4
+from ..services import mcp_client
 from . import media, web, workspace
 
 DISTILL_CHAR_THRESHOLD = 6000
@@ -174,6 +175,11 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
 ]
 
 
+def get_all_tool_definitions() -> list[dict[str, Any]]:
+    """Return built-in tools plus any enabled MCP server tools."""
+    return TOOL_DEFINITIONS + mcp_client.get_cached_openai_tools()
+
+
 async def execute_tool(
     name: str,
     arguments_json: str,
@@ -224,12 +230,22 @@ async def execute_tool(
         res = await media.tool_generate_image(args["prompt"])
         extra_cost = res.get("cost_usd", 0.0)
         files = res.get("files", [])
-        raw_out = f"Generated {len(files)} image(s): {', '.join(files)}"
+        raw_out = f"Generated {len(files)} image(s) with {res.get('model', 'image model')}: {', '.join(files)}"
         if files:
-            canvas_update = {"type": "image", "file": files[0], "prompt": args["prompt"]}
+            canvas_update = {
+                "type": "image",
+                "file": files[0],
+                "prompt": args["prompt"],
+                "enhanced_prompt": res.get("enhanced_prompt", args["prompt"]),
+                "aspect_ratio": res.get("aspect_ratio", "1:1"),
+                "model": res.get("model", ""),
+                "reason": res.get("director_reason", ""),
+            }
     elif name == "render_canvas":
         raw_out = f"Rendered '{args['title']}' in Canvas."
         canvas_update = {"type": args["kind"], "title": args["title"], "content": args["content"]}
+    elif name.startswith("mcp__"):
+        raw_out = await mcp_client.call_mcp_tool(name, args)
     else:
         raw_out = f"Unknown tool: {name}"
 

@@ -65,6 +65,10 @@ class LoomSmokeTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn("recommendations", r.json())
 
+        r = self.client.get("/api/mcp/servers")
+        self.assertEqual(r.status_code, 200)
+        self.assertIsInstance(r.json(), list)
+
         r = self.client.delete(f"/api/tasks/{task_id}")
         self.assertEqual(r.status_code, 200)
 

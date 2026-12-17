@@ -11,7 +11,7 @@ from typing import Any
 
 from ..db import get_db
 from ..providers import local_m4, openrouter
-from ..tools import registry, web, workspace
+from ..tools import media, registry, web, workspace
 from . import context, memory, router
 
 MAX_TOOL_STEPS = 8
@@ -172,7 +172,7 @@ async def run_turn(
 
     # Direct Image Generation Tier
     if route["tier"] == "image":
-        img_res = await openrouter.generate_image(user_prompt, model=route["models"][0])
+        img_res = await media.tool_generate_image(user_prompt)
         files = img_res.get("files", [])
         cost = float(img_res.get("cost_usd", 0.0))
         raw_text = (img_res.get("text") or "").strip()
@@ -181,7 +181,19 @@ async def run_turn(
             reply_text = f"{raw_text}\n\n{img_md}" if raw_text else img_md
         else:
             reply_text = raw_text or "Image generation finished."
-        canvas_obj = {"type": "image", "file": files[0], "prompt": user_prompt} if files else {"type": "none"}
+        canvas_obj = (
+            {
+                "type": "image",
+                "file": files[0],
+                "prompt": user_prompt,
+                "enhanced_prompt": img_res.get("enhanced_prompt", user_prompt),
+                "aspect_ratio": img_res.get("aspect_ratio", "1:1"),
+                "model": img_res.get("model", ""),
+                "reason": img_res.get("director_reason", ""),
+            }
+            if files
+            else {"type": "none"}
+        )
         msg_id = str(uuid.uuid4())
         route_label = f"Image → {img_res['model'].split('/')[-1]}"
         _record_ledger(user["id"], task_id, img_res.get("generation_id", ""), img_res["model"], 0, 0, 0, cost)
@@ -240,7 +252,7 @@ async def run_turn(
         res = await openrouter.chat_completion_with_failover(
             models=route["models"],
             messages=llm_messages,
-            tools=registry.TOOL_DEFINITIONS,
+            tools=registry.get_all_tool_definitions(),
         )
         last_model = res["model"]
         last_cached_pct = res["cached_pct"]
@@ -382,8 +394,9 @@ async def run_turn_stream(
     )
 
     if route["tier"] == "image":
-        yield {"type": "route", "model": route["models"][0].split("/")[-1], "is_local": False}
-        img_res = await openrouter.generate_image(user_prompt, model=route["models"][0])
+        yield {"type": "status", "text": "M4 Director optimizing prompt & model..."}
+        img_res = await media.tool_generate_image(user_prompt)
+        yield {"type": "route", "model": img_res["model"].split("/")[-1], "is_local": False}
         files = img_res.get("files", [])
         cost = float(img_res.get("cost_usd", 0.0))
         raw_text = (img_res.get("text") or "").strip()
@@ -392,7 +405,19 @@ async def run_turn_stream(
             reply_text = f"{raw_text}\n\n{img_md}" if raw_text else img_md
         else:
             reply_text = raw_text or "Image generation finished."
-        canvas_obj = {"type": "image", "file": files[0], "prompt": user_prompt} if files else {"type": "none"}
+        canvas_obj = (
+            {
+                "type": "image",
+                "file": files[0],
+                "prompt": user_prompt,
+                "enhanced_prompt": img_res.get("enhanced_prompt", user_prompt),
+                "aspect_ratio": img_res.get("aspect_ratio", "1:1"),
+                "model": img_res.get("model", ""),
+                "reason": img_res.get("director_reason", ""),
+            }
+            if files
+            else {"type": "none"}
+        )
         msg_id = str(uuid.uuid4())
         route_label = f"Image → {img_res['model'].split('/')[-1]}"
         _record_ledger(user["id"], task_id, img_res.get("generation_id", ""), img_res["model"], 0, 0, 0, cost)
@@ -456,7 +481,7 @@ async def run_turn_stream(
         async for ev in openrouter.chat_completion_stream_with_failover(
             models=route["models"],
             messages=llm_messages,
-            tools=registry.TOOL_DEFINITIONS,
+            tools=registry.get_all_tool_definitions(),
         ):
             if ev["type"] == "delta":
                 final_text_parts.append(ev["content"])

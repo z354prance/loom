@@ -323,6 +323,29 @@ export function CanvasPane({ open, taskId, canvasJson, onClose, onToast }: Props
           ) : data.type === "image" && data.file ? (
             <div className="space-y-2.5">
               <img src={`/api/media/${data.file}`} alt={data.prompt || "Generated"} className="w-full rounded-lg border border-[var(--border)]" />
+              <div className="flex flex-wrap gap-1.5 text-[11px]">
+                {data.model && (
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--background)] border border-[var(--border)] font-mono">
+                    {String(data.model).split("/").pop()}
+                  </span>
+                )}
+                {data.aspect_ratio && (
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--background)] border border-[var(--border)] font-mono">
+                    {data.aspect_ratio}
+                  </span>
+                )}
+                {data.reason && (
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--primary)]/10 text-[var(--primary)]">
+                    {data.reason}
+                  </span>
+                )}
+              </div>
+              {data.enhanced_prompt && data.enhanced_prompt !== data.prompt && (
+                <div className="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">
+                  <div className="font-semibold text-[var(--muted-foreground)]">M4 Enhanced Prompt</div>
+                  <p className="text-[11px] leading-relaxed">{data.enhanced_prompt}</p>
+                </div>
+              )}
               {data.prompt && <p className="text-[var(--muted-foreground)]">{data.prompt}</p>}
             </div>
           ) : data.type === "code" ? (

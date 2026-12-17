@@ -1,14 +1,16 @@
 """System status, OpenRouter credits, M4 Mini health, settings, and catalog sync routes."""
 
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from .. import auth
 from ..db import get_all_settings, get_db, set_setting
 from ..providers import local_m4, openrouter
+from ..services import mcp_client
 
 router = APIRouter(prefix="/api", tags=["system"])
 
@@ -22,7 +24,18 @@ class SettingsPatch(BaseModel):
     bias: int | None = None
     soft_task_cap_usd: float | None = None
     tiers: dict[str, Any] | None = None
+    image_director_enabled: bool | None = None
     smart_nudge_dismissed: bool | None = None
+
+
+class McpServerCreate(BaseModel):
+    name: str
+    url: str
+    api_key: str = ""
+
+
+class McpServerPatch(BaseModel):
+    enabled: bool | None = None
 
 
 @router.get("/status")
@@ -217,3 +230,81 @@ def spend_analytics(user: dict = Depends(auth.get_current_user)):
         },
         "top_tasks": [dict(t) for t in top_tasks],
     }
+
+
+def _sanitize_mcp(srv: dict[str, Any]) -> dict[str, Any]:
+    tools = srv.get("tools") or []
+    return {
+        "id": srv.get("id", ""),
+        "name": srv.get("name", ""),
+        "url": srv.get("url", ""),
+        "api_key_masked": "configured" if srv.get("api_key") else "",
+        "enabled": bool(srv.get("enabled", True)),
+        "tool_count": len(tools),
+        "tools": [t.get("name", "") for t in tools if t.get("name")],
+        "last_error": srv.get("last_error"),
+    }
+
+
+@router.get("/mcp/servers")
+def list_mcp_servers(user: dict = Depends(auth.get_current_user)):
+    servers = get_all_settings().get("mcp_servers") or []
+    return [_sanitize_mcp(s) for s in servers]
+
+
+@router.post("/mcp/servers")
+async def add_mcp_server(payload: McpServerCreate, user: dict = Depends(auth.get_current_user)):
+    if not payload.name.strip() or not payload.url.strip():
+        raise HTTPException(status_code=400, detail="Server name and URL are required")
+    server = {
+        "id": str(uuid.uuid4())[:8],
+        "name": payload.name.strip(),
+        "url": payload.url.strip(),
+        "api_key": payload.api_key.strip(),
+        "enabled": True,
+        "tools": [],
+        "last_error": None,
+    }
+    tools, err = await mcp_client.sync_server_tools(server)
+    server["tools"] = tools
+    server["last_error"] = err
+
+    servers = list(get_all_settings().get("mcp_servers") or [])
+    servers.append(server)
+    set_setting("mcp_servers", servers)
+    return _sanitize_mcp(server)
+
+
+@router.post("/mcp/servers/{server_id}/sync")
+async def sync_mcp_server(server_id: str, user: dict = Depends(auth.get_current_user)):
+    servers = list(get_all_settings().get("mcp_servers") or [])
+    for srv in servers:
+        if srv.get("id") == server_id:
+            tools, err = await mcp_client.sync_server_tools(srv)
+            srv["tools"] = tools
+            srv["last_error"] = err
+            set_setting("mcp_servers", servers)
+            return _sanitize_mcp(srv)
+    raise HTTPException(status_code=404, detail="MCP server not found")
+
+
+@router.patch("/mcp/servers/{server_id}")
+def patch_mcp_server(server_id: str, payload: McpServerPatch, user: dict = Depends(auth.get_current_user)):
+    servers = list(get_all_settings().get("mcp_servers") or [])
+    for srv in servers:
+        if srv.get("id") == server_id:
+            if payload.enabled is not None:
+                srv["enabled"] = payload.enabled
+            set_setting("mcp_servers", servers)
+            return _sanitize_mcp(srv)
+    raise HTTPException(status_code=404, detail="MCP server not found")
+
+
+@router.delete("/mcp/servers/{server_id}")
+def delete_mcp_server(server_id: str, user: dict = Depends(auth.get_current_user)):
+    servers = list(get_all_settings().get("mcp_servers") or [])
+    updated = [s for s in servers if s.get("id") != server_id]
+    if len(updated) == len(servers):
+        raise HTTPException(status_code=404, detail="MCP server not found")
+    set_setting("mcp_servers", updated)
+    return {"ok": True}

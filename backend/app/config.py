@@ -57,6 +57,8 @@ DEFAULT_SETTINGS = {
     "bias": 3,  # 1 (Max Savings) -> 5 (Max Quality)
     "soft_task_cap_usd": 0.50,
     "tiers": DEFAULT_TIERS,
+    "image_director_enabled": True,
+    "mcp_servers": [],
     "smart_nudge_dismissed": False,
     "last_catalog_sync": None,
 }

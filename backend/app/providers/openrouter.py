@@ -309,7 +309,11 @@ async def _fetch_live_image_models(client: httpx.AsyncClient) -> list[str]:
         return []
 
 
-async def generate_image(prompt: str, model: str | None = None) -> dict[str, Any]:
+async def generate_image(
+    prompt: str,
+    model: str | None = None,
+    aspect_ratio: str | None = None,
+) -> dict[str, Any]:
     """Generate an image via OpenRouter with model failover and save it into /data/media/."""
     settings = get_all_settings()
     api_key = settings.get("openrouter_api_key", "").strip()
@@ -346,13 +350,23 @@ async def generate_image(prompt: str, model: str | None = None) -> dict[str, Any
             attempted.add(chosen_model)
 
             resp: httpx.Response | None = None
-            for modalities in (["image", "text"], ["image"]):
-                payload = {
+            attempts: list[tuple[list[str], bool]] = [
+                (["image", "text"], bool(aspect_ratio and aspect_ratio in {"1:1", "16:9", "9:16", "4:3", "3:4"})),
+                (["image"], bool(aspect_ratio and aspect_ratio in {"1:1", "16:9", "9:16", "4:3", "3:4"})),
+            ]
+            if aspect_ratio:
+                attempts.append((["image", "text"], False))
+                attempts.append((["image"], False))
+
+            for modalities, use_ratio in attempts:
+                payload: dict[str, Any] = {
                     "model": chosen_model,
                     "messages": [{"role": "user", "content": prompt}],
                     "modalities": modalities,
                     "usage": {"include": True},
                 }
+                if use_ratio and aspect_ratio:
+                    payload["image_config"] = {"aspect_ratio": aspect_ratio}
                 resp = await client.post(
                     f"{OPENROUTER_BASE}/chat/completions",
                     headers=_headers(api_key),

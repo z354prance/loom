@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { AppSettings, SpendAnalytics, SystemStatus, TierConfig } from "../types";
+import type { AppSettings, McpServer, SpendAnalytics, SystemStatus, TierConfig } from "../types";
 
-export type SettingsTab = "general" | "analytics" | "users";
+export type SettingsTab = "general" | "analytics" | "mcp" | "users";
 
 interface Props {
   open: boolean;
@@ -33,6 +33,7 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
   const [githubToken, setGithubToken] = useState("");
   const [softCap, setSoftCap] = useState("0.50");
   const [bias, setBias] = useState(3);
+  const [imageDirector, setImageDirector] = useState(true);
   const [tiers, setTiers] = useState<Record<string, TierConfig>>({});
   const [catalogModels, setCatalogModels] = useState<{ id: string; name: string }[]>([]);
   const [recommendations, setRecommendations] = useState<
@@ -41,6 +42,11 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
   const [saving, setSaving] = useState(false);
 
   const [analytics, setAnalytics] = useState<SpendAnalytics | null>(null);
+  const [mcpServers, setMcpServers] = useState<McpServer[]>([]);
+  const [mcpName, setMcpName] = useState("");
+  const [mcpUrl, setMcpUrl] = useState("");
+  const [mcpKey, setMcpKey] = useState("");
+  const [mcpBusy, setMcpBusy] = useState(false);
   const [users, setUsers] = useState<{ id: string; username: string; role: string; created_at: string }[]>([]);
   const [newUsername, setNewUsername] = useState("");
   const [newUserPass, setNewUserPass] = useState("");
@@ -58,6 +64,7 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
       setLocalModel(s.local_model);
       setSoftCap(String(s.soft_task_cap_usd ?? 0.5));
       setBias(s.bias);
+      setImageDirector(s.image_director_enabled ?? true);
       setTiers(s.tiers || {});
     }).catch(() => {});
     api.listCatalog("").then(setCatalogModels).catch(() => {});
@@ -67,6 +74,11 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
   useEffect(() => {
     if (!open || tab !== "analytics") return;
     api.analytics().then(setAnalytics).catch(() => {});
+  }, [open, tab]);
+
+  useEffect(() => {
+    if (!open || tab !== "mcp") return;
+    api.listMcpServers().then(setMcpServers).catch(() => {});
   }, [open, tab]);
 
   useEffect(() => {
@@ -89,6 +101,7 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
         github_token: githubToken.trim() || undefined,
         soft_task_cap_usd: capVal,
         bias,
+        image_director_enabled: imageDirector,
         tiers
       });
       setApiKey("");
@@ -150,6 +163,14 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
               }`}
             >
               Spend &amp; Cache Savings
+            </button>
+            <button
+              onClick={() => setTab("mcp")}
+              className={`flex-1 py-1 rounded-md font-medium transition-colors ${
+                tab === "mcp" ? "bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)]" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+              }`}
+            >
+              MCP
             </button>
             {isAdmin && (
               <button
@@ -280,6 +301,19 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
                 />
               </div>
 
+              <label className="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <div className="font-semibold">M4 Image Director ($0)</div>
+                  <div className="text-[var(--muted-foreground)]">Auto-pick best image model, aspect ratio &amp; rewrite prompt on M4 Mini</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={imageDirector}
+                  onChange={(e) => setImageDirector(e.target.checked)}
+                  className="w-4 h-4 accent-[var(--primary)]"
+                />
+              </label>
+
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <h3 className="font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Curated Tiers (Editable)</h3>
@@ -364,6 +398,133 @@ export function SettingsModal({ open, initialTab, isAdmin, status, onClose, onTo
                 ))}
               </div>
             </>
+          ) : tab === "mcp" ? (
+            <div className="space-y-4">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!mcpName.trim() || !mcpUrl.trim()) return;
+                  setMcpBusy(true);
+                  try {
+                    const srv = await api.addMcpServer(mcpName.trim(), mcpUrl.trim(), mcpKey.trim());
+                    setMcpServers((prev) => [...prev, srv]);
+                    setMcpName("");
+                    setMcpUrl("");
+                    setMcpKey("");
+                    onToast(srv.last_error ? `Added with error: ${srv.last_error}` : `Discovered ${srv.tool_count} MCP tools`);
+                  } catch (err: any) {
+                    onToast(err.message || "Failed to add MCP server");
+                  } finally {
+                    setMcpBusy(false);
+                  }
+                }}
+                className="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-2.5"
+              >
+                <div className="font-semibold">Add HTTP MCP Server</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    placeholder="Name (e.g. Home Assistant)"
+                    value={mcpName}
+                    onChange={(e) => setMcpName(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] focus:outline-none focus:border-[var(--primary)]"
+                  />
+                  <input
+                    type="url"
+                    placeholder="http://10.0.0.x:8123/mcp"
+                    value={mcpUrl}
+                    onChange={(e) => setMcpUrl(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-mono focus:outline-none focus:border-[var(--primary)]"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="password"
+                    placeholder="Bearer Token (optional)"
+                    value={mcpKey}
+                    onChange={(e) => setMcpKey(e.target.value)}
+                    className="flex-1 px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-mono focus:outline-none focus:border-[var(--primary)]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={mcpBusy || !mcpName.trim() || !mcpUrl.trim()}
+                    className="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold disabled:opacity-40"
+                  >
+                    {mcpBusy ? "Connecting..." : "Add & Discover Tools"}
+                  </button>
+                </div>
+              </form>
+
+              <div className="space-y-2">
+                {mcpServers.length === 0 ? (
+                  <div className="py-8 text-center text-[var(--muted-foreground)]">
+                    No MCP servers configured yet. Add any Streamable HTTP MCP endpoint above.
+                  </div>
+                ) : (
+                  mcpServers.map((s) => (
+                    <div key={s.id} className="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold flex items-center gap-2">
+                            <span>{s.name}</span>
+                            <span className={`px-1.5 py-0.5 rounded-full text-[10px] ${s.enabled ? "bg-[var(--success)]/15 text-[var(--success)]" : "bg-[var(--secondary)] text-[var(--muted-foreground)]"}`}>
+                              {s.enabled ? `${s.tool_count} tools` : "Disabled"}
+                            </span>
+                          </div>
+                          <div className="text-[11px] font-mono text-[var(--muted-foreground)] truncate">{s.url}</div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            onClick={async () => {
+                              const updated = await api.toggleMcpServer(s.id, !s.enabled);
+                              setMcpServers((prev) => prev.map((x) => (x.id === s.id ? updated : x)));
+                            }}
+                            className="px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)]"
+                          >
+                            {s.enabled ? "Disable" : "Enable"}
+                          </button>
+                          <button
+                            onClick={async () => {
+                              const updated = await api.syncMcpServer(s.id);
+                              setMcpServers((prev) => prev.map((x) => (x.id === s.id ? updated : x)));
+                              onToast(updated.last_error ? `Sync error: ${updated.last_error}` : `Synced ${updated.tool_count} tools`);
+                            }}
+                            className="px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--secondary)]"
+                          >
+                            Sync
+                          </button>
+                          <button
+                            onClick={async () => {
+                              await api.deleteMcpServer(s.id);
+                              setMcpServers((prev) => prev.filter((x) => x.id !== s.id));
+                              onToast("MCP server removed");
+                            }}
+                            className="px-2 py-1 rounded hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--error)]"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                      {s.last_error && (
+                        <div className="text-[11px] text-[var(--error)] font-mono">{s.last_error}</div>
+                      )}
+                      {s.tools.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {s.tools.slice(0, 12).map((t) => (
+                            <span key={t} className="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] font-mono text-[10px] text-[var(--muted-foreground)]">
+                              {t}
+                            </span>
+                          ))}
+                          {s.tools.length > 12 && (
+                            <span className="text-[10px] text-[var(--muted-foreground)]">+{s.tools.length - 12} more</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
           ) : tab === "users" ? (
             <div className="space-y-4">
               <form

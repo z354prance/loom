@@ -228,3 +228,84 @@ async def extract_memories(user_msg: str, assistant_msg: str) -> list[dict[str, 
     except Exception:
         pass
     return []
+
+
+ALLOWED_IMAGE_MODELS = {
+    "openai/gpt-5-image",
+    "openai/gpt-5-image-mini",
+    "black-forest-labs/flux.2-pro",
+    "google/gemini-2.5-flash-image",
+}
+ALLOWED_ASPECT_RATIOS = {"1:1", "16:9", "9:16", "4:3", "3:4"}
+
+
+def _heuristic_image_direction(prompt: str, bias: int) -> dict[str, Any]:
+    low = prompt.lower()
+    if any(k in low for k in ("wallpaper", "banner", "landscape", "widescreen", "16:9")):
+        ratio = "16:9"
+    elif any(k in low for k in ("phone", "vertical", "portrait", "poster", "story", "9:16")):
+        ratio = "9:16"
+    elif "4:3" in low:
+        ratio = "4:3"
+    elif "3:4" in low:
+        ratio = "3:4"
+    else:
+        ratio = "1:1"
+
+    if any(k in low for k in ("logo", "text", "typography", "poster", "diagram", "infographic", "ui", "mockup", "sign", "label")):
+        model = "openai/gpt-5-image" if bias >= 3 else "openai/gpt-5-image-mini"
+        reason = "Text/layout precision routed to GPT Image"
+    elif any(k in low for k in ("photo", "photoreal", "realistic", "cinematic", "portrait", "camera", "dslr", "art", "painting", "render")):
+        model = "black-forest-labs/flux.2-pro" if bias >= 3 else "google/gemini-2.5-flash-image"
+        reason = "Photoreal/artistic scene routed to FLUX.2 Pro" if bias >= 3 else "Fast scene routed to Gemini Image"
+    else:
+        model = "google/gemini-2.5-flash-image"
+        reason = "General concept routed to Gemini Image"
+
+    return {
+        "model": model,
+        "aspect_ratio": ratio,
+        "enhanced_prompt": prompt,
+        "reason": reason,
+    }
+
+
+async def direct_image_prompt(prompt: str, bias: int = 3) -> dict[str, Any]:
+    """Use M4 Mini ($0.00) to select the best image model, aspect ratio, and enhanced prompt."""
+    fallback = _heuristic_image_direction(prompt, bias)
+    system = (
+        "You are an Image Generation Director. Given a user prompt, choose the best OpenRouter image model, "
+        "aspect ratio, and rewrite the prompt for optimal visual quality. Return ONLY valid JSON with keys:\n"
+        '- "model": one of ["openai/gpt-5-image", "openai/gpt-5-image-mini", "black-forest-labs/flux.2-pro", "google/gemini-2.5-flash-image"] '
+        "(use openai/gpt-5-image for text/logos/UI/complex layouts, black-forest-labs/flux.2-pro for photorealism/cinematic/fine art, "
+        f"google/gemini-2.5-flash-image or openai/gpt-5-image-mini for fast/cheap drafts; Cost/Quality bias={bias}/5).\n"
+        '- "aspect_ratio": one of ["1:1", "16:9", "9:16", "4:3", "3:4"].\n'
+        '- "enhanced_prompt": rich, model-tailored prompt preserving any exact quoted text and user constraints '
+        "(if the user prompt is already >220 chars, lightly polish without over-rewriting).\n"
+        '- "reason": concise 4-8 word explanation.'
+    )
+    try:
+        res = await chat_completion(
+            [{"role": "system", "content": system}, {"role": "user", "content": prompt[:2000]}],
+            temperature=0.2,
+            max_tokens=360,
+            timeout=10.0,
+        )
+        raw = res["content"].strip().strip("`")
+        if raw.startswith("json"):
+            raw = raw[4:].strip()
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            model = str(parsed.get("model", "")).strip()
+            ratio = str(parsed.get("aspect_ratio", "")).strip()
+            enhanced = str(parsed.get("enhanced_prompt", "")).strip()
+            reason = str(parsed.get("reason", "")).strip()
+            return {
+                "model": model if model in ALLOWED_IMAGE_MODELS else fallback["model"],
+                "aspect_ratio": ratio if ratio in ALLOWED_ASPECT_RATIOS else fallback["aspect_ratio"],
+                "enhanced_prompt": enhanced or fallback["enhanced_prompt"],
+                "reason": reason or fallback["reason"],
+            }
+    except Exception:
+        pass
+    return fallback

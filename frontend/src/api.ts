@@ -1,4 +1,4 @@
-import type { AppSettings, Attachment, MemoryCard, Project, SpendAnalytics, SystemStatus, Task } from "./types";
+import type { AppSettings, Attachment, McpServer, MemoryCard, Project, SpendAnalytics, SystemStatus, Task } from "./types";
 
 async function req<T>(url: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {
@@ -43,6 +43,13 @@ export const api = {
       recommendations: { tier: string; label: string; current: string; suggested: string; reason: string }[];
     }>("/api/catalog/recommendations"),
   analytics: () => req<SpendAnalytics>("/api/analytics"),
+  listMcpServers: () => req<McpServer[]>("/api/mcp/servers"),
+  addMcpServer: (name: string, url: string, api_key = "") =>
+    req<McpServer>("/api/mcp/servers", { method: "POST", body: JSON.stringify({ name, url, api_key }) }),
+  syncMcpServer: (id: string) => req<McpServer>(`/api/mcp/servers/${id}/sync`, { method: "POST" }),
+  toggleMcpServer: (id: string, enabled: boolean) =>
+    req<McpServer>(`/api/mcp/servers/${id}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
+  deleteMcpServer: (id: string) => req<{ ok: boolean }>(`/api/mcp/servers/${id}`, { method: "DELETE" }),
 
   listProjects: () => req<Project[]>("/api/projects"),
   createProject: (name: string, repo_url = "") =>

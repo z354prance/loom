@@ -131,6 +131,18 @@ export interface AppSettings {
   bias: number;
   soft_task_cap_usd: number;
   tiers: Record<string, TierConfig>;
+  image_director_enabled?: boolean;
   smart_nudge_dismissed: boolean;
   last_catalog_sync: string | null;
+}
+
+export interface McpServer {
+  id: string;
+  name: string;
+  url: string;
+  api_key_masked: string;
+  enabled: boolean;
+  tool_count: number;
+  tools: string[];
+  last_error?: string | null;
 }
