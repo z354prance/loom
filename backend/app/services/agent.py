@@ -175,9 +175,12 @@ async def run_turn(
         img_res = await openrouter.generate_image(user_prompt, model=route["models"][0])
         files = img_res.get("files", [])
         cost = float(img_res.get("cost_usd", 0.0))
-        reply_text = img_res.get("text") or (
-            f"Generated image saved to `/api/media/{files[0]}`." if files else "Image generation finished."
-        )
+        raw_text = (img_res.get("text") or "").strip()
+        if files:
+            img_md = f"![Generated Image](/api/media/{files[0]})"
+            reply_text = f"{raw_text}\n\n{img_md}" if raw_text else img_md
+        else:
+            reply_text = raw_text or "Image generation finished."
         canvas_obj = {"type": "image", "file": files[0], "prompt": user_prompt} if files else {"type": "none"}
         msg_id = str(uuid.uuid4())
         route_label = f"Image → {img_res['model'].split('/')[-1]}"
@@ -383,9 +386,12 @@ async def run_turn_stream(
         img_res = await openrouter.generate_image(user_prompt, model=route["models"][0])
         files = img_res.get("files", [])
         cost = float(img_res.get("cost_usd", 0.0))
-        reply_text = img_res.get("text") or (
-            f"Generated image saved to `/api/media/{files[0]}`." if files else "Image generation finished."
-        )
+        raw_text = (img_res.get("text") or "").strip()
+        if files:
+            img_md = f"![Generated Image](/api/media/{files[0]})"
+            reply_text = f"{raw_text}\n\n{img_md}" if raw_text else img_md
+        else:
+            reply_text = raw_text or "Image generation finished."
         canvas_obj = {"type": "image", "file": files[0], "prompt": user_prompt} if files else {"type": "none"}
         msg_id = str(uuid.uuid4())
         route_label = f"Image → {img_res['model'].split('/')[-1]}"

@@ -43,8 +43,8 @@ DEFAULT_TIERS = {
     },
     "image": {
         "label": "Image Gen",
-        "primary": "google/gemini-2.5-flash-image-preview",
-        "fallbacks": ["black-forest-labs/flux-1.1-pro"],
+        "primary": "google/gemini-2.5-flash-image",
+        "fallbacks": ["openai/gpt-5-image-mini", "black-forest-labs/flux.2-pro"],
     },
 }
 
