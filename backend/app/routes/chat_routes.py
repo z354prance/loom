@@ -78,6 +78,15 @@ def create_project(payload: CreateProjectPayload, user: dict = Depends(auth.get_
     return {"id": proj_id, "name": safe_name, "workspace_path": str(ws_path), "branch": "main"}
 
 
+@router.delete("/projects/{project_id}")
+def delete_project(project_id: str, user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        cur = conn.execute("DELETE FROM projects WHERE id = ? AND user_id = ?", (project_id, user["id"]))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Project not found")
+    return {"ok": True}
+
+
 @router.get("/tasks")
 def list_tasks(user: dict = Depends(auth.get_current_user)):
     with get_db() as conn:

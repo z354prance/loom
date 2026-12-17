@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { AppSettings, SpendAnalytics, SystemStatus } from "../types";
+import type { AppSettings, SpendAnalytics, SystemStatus, TierConfig } from "../types";
 
 export type SettingsTab = "general" | "analytics";
 
@@ -11,6 +11,7 @@ interface Props {
   onClose: () => void;
   onToast: (msg: string) => void;
   onRefreshStatus: () => void;
+  onCapChanged?: (cap: number) => void;
 }
 
 const BIAS_LABELS: Record<number, string> = {
@@ -21,7 +22,7 @@ const BIAS_LABELS: Record<number, string> = {
   5: "Max Quality"
 };
 
-export function SettingsModal({ open, initialTab, status, onClose, onToast, onRefreshStatus }: Props) {
+export function SettingsModal({ open, initialTab, status, onClose, onToast, onRefreshStatus, onCapChanged }: Props) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [apiKey, setApiKey] = useState("");
@@ -30,6 +31,8 @@ export function SettingsModal({ open, initialTab, status, onClose, onToast, onRe
   const [githubToken, setGithubToken] = useState("");
   const [softCap, setSoftCap] = useState("0.50");
   const [bias, setBias] = useState(3);
+  const [tiers, setTiers] = useState<Record<string, TierConfig>>({});
+  const [catalogModels, setCatalogModels] = useState<{ id: string; name: string }[]>([]);
   const [saving, setSaving] = useState(false);
 
   const [analytics, setAnalytics] = useState<SpendAnalytics | null>(null);
@@ -46,7 +49,9 @@ export function SettingsModal({ open, initialTab, status, onClose, onToast, onRe
       setLocalModel(s.local_model);
       setSoftCap(String(s.soft_task_cap_usd ?? 0.5));
       setBias(s.bias);
+      setTiers(s.tiers || {});
     }).catch(() => {});
+    api.listCatalog("").then(setCatalogModels).catch(() => {});
   }, [open]);
 
   useEffect(() => {
@@ -61,16 +66,19 @@ export function SettingsModal({ open, initialTab, status, onClose, onToast, onRe
   async function save() {
     setSaving(true);
     try {
+      const capVal = parseFloat(softCap) || 0.5;
       await api.saveSettings({
         openrouter_api_key: apiKey.trim() || undefined,
         local_url: localUrl.trim(),
         local_model: localModel.trim(),
         github_token: githubToken.trim() || undefined,
-        soft_task_cap_usd: parseFloat(softCap) || 0.5,
-        bias
+        soft_task_cap_usd: capVal,
+        bias,
+        tiers
       });
       setApiKey("");
       setGithubToken("");
+      onCapChanged?.(capVal);
       onToast("Settings saved");
       onRefreshStatus();
       onClose();
@@ -84,6 +92,7 @@ export function SettingsModal({ open, initialTab, status, onClose, onToast, onRe
   async function syncCatalog() {
     try {
       const res = await api.syncCatalog();
+      setCatalogModels(await api.listCatalog(""));
       onToast(`Synced ${res.synced_count} OpenRouter models`);
     } catch (err: any) {
       onToast(err.message || "Catalog sync failed");
@@ -246,17 +255,55 @@ export function SettingsModal({ open, initialTab, status, onClose, onToast, onRe
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <h3 className="font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Curated Tiers</h3>
+                  <h3 className="font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Curated Tiers (Editable)</h3>
                   <button onClick={syncCatalog} className="px-2.5 py-1 rounded-md border border-[var(--border)] hover:bg-[var(--secondary)] font-medium">
                     Sync OpenRouter Catalog
                   </button>
                 </div>
-                {settings && Object.entries(settings.tiers).map(([key, tier]) => (
-                  <div key={key} className="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                    <span className="font-semibold">{tier.label}</span>
-                    <div className="font-mono text-[var(--muted-foreground)] sm:text-right">
-                      <div className="text-[var(--foreground)]">{tier.primary}</div>
-                      <div className="opacity-75">Fallback: {tier.fallbacks.join(", ")}</div>
+                <datalist id="openrouter-catalog-list">
+                  {catalogModels.map((m) => (
+                    <option key={m.id} value={m.id}>{m.name}</option>
+                  ))}
+                </datalist>
+                {Object.entries(tiers).map(([key, tier]) => (
+                  <div key={key} className="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-2">
+                    <div className="font-semibold">{tier.label}</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <span className="text-[var(--muted-foreground)]">Primary</span>
+                        <input
+                          type="text"
+                          list="openrouter-catalog-list"
+                          value={tier.primary}
+                          onChange={(e) =>
+                            setTiers((prev) => ({
+                              ...prev,
+                              [key]: { ...prev[key], primary: e.target.value }
+                            }))
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-mono focus:outline-none focus:border-[var(--primary)]"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <span className="text-[var(--muted-foreground)]">Fallbacks (comma-separated)</span>
+                        <input
+                          type="text"
+                          value={tier.fallbacks.join(", ")}
+                          onChange={(e) =>
+                            setTiers((prev) => ({
+                              ...prev,
+                              [key]: {
+                                ...prev[key],
+                                fallbacks: e.target.value
+                                  .split(",")
+                                  .map((s) => s.trim())
+                                  .filter(Boolean)
+                              }
+                            }))
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-mono focus:outline-none focus:border-[var(--primary)]"
+                        />
+                      </div>
                     </div>
                   </div>
                 ))}

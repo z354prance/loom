@@ -39,6 +39,8 @@ export default function App() {
   const [xrayTab, setXrayTab] = useState<XrayTab>("xray");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
+  const [softCap, setSoftCap] = useState<number>(0.5);
+  const [dismissedCaps, setDismissedCaps] = useState<Record<string, boolean>>({});
   const [cmdOpen, setCmdOpen] = useState(false);
   const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
 
@@ -69,7 +71,15 @@ export default function App() {
   }, []);
 
   const bootstrap = useCallback(async () => {
-    const [projs, taskList] = await Promise.all([api.listProjects(), api.listTasks(), refreshStatus()]);
+    const [projs, taskList, cfg] = await Promise.all([
+      api.listProjects(),
+      api.listTasks(),
+      api.getSettings().catch(() => null),
+      refreshStatus()
+    ]);
+    if (cfg && typeof cfg.soft_task_cap_usd === "number") {
+      setSoftCap(cfg.soft_task_cap_usd);
+    }
     setProjects(projs);
     const activeList = taskList.filter((t) => !t.archived);
     if (activeList.length > 0) {
@@ -256,12 +266,22 @@ export default function App() {
             if (window.innerWidth < 768) setSidebarOpen(false);
           }}
           onNewTask={handleNewTask}
+          onRenameTask={async (id, title) => {
+            const updated = await api.updateTask(id, { title });
+            setTasks((prev) => prev.map((t) => (t.id === id ? updated : t)));
+            showToast("Task renamed");
+          }}
           onArchiveTask={handleArchiveTask}
           onDeleteTask={handleDeleteTask}
           onCreateProject={async (name, repoUrl) => {
             const p = await api.createProject(name, repoUrl);
             setProjects((prev) => [p as any, ...prev]);
             showToast(`Project '${p.name}' created`);
+          }}
+          onDeleteProject={async (id) => {
+            await api.deleteProject(id);
+            setProjects((prev) => prev.filter((p) => p.id !== id));
+            showToast("Project deleted");
           }}
           onOpenXray={() => { setXrayTab("all"); setXrayOpen(true); }}
         />
@@ -308,6 +328,33 @@ export default function App() {
               showToast("Copied to clipboard");
             }}
           />
+
+          {activeTask && activeTask.total_cost_usd >= softCap && !dismissedCaps[activeTask.id] && mode !== "local" && (
+            <div className="max-w-2xl mx-auto w-full px-4 sm:px-6 pb-2">
+              <div className="px-3.5 py-2 rounded-xl border border-[var(--warning)]/40 bg-[var(--warning)]/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-[var(--warning)] font-medium">
+                  Task spend (${activeTask.total_cost_usd.toFixed(3)}) reached your ${softCap.toFixed(2)} alert
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      setMode("local");
+                      showToast("Switched to M4 Local ($0)");
+                    }}
+                    className="px-2.5 py-1 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold"
+                  >
+                    Switch to M4 Local ($0)
+                  </button>
+                  <button
+                    onClick={() => setDismissedCaps((prev) => ({ ...prev, [activeTask.id]: true }))}
+                    className="px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--card)]"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           <Composer
             mode={mode}
@@ -367,6 +414,7 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         onToast={showToast}
         onRefreshStatus={refreshStatus}
+        onCapChanged={setSoftCap}
       />
 
       <CommandPalette open={cmdOpen} commands={commands} onClose={() => setCmdOpen(false)} />

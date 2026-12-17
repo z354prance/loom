@@ -9,9 +9,11 @@ interface Props {
   memoryCount: number;
   onSelectTask: (id: string) => void;
   onNewTask: (projectId?: string | null) => void;
+  onRenameTask: (id: string, title: string) => void;
   onArchiveTask: (id: string, archived: boolean) => void;
   onDeleteTask: (id: string) => void;
   onCreateProject: (name: string, repoUrl: string) => Promise<void>;
+  onDeleteProject: (id: string) => void;
   onOpenXray: () => void;
 }
 
@@ -23,13 +25,17 @@ export function Sidebar({
   memoryCount,
   onSelectTask,
   onNewTask,
+  onRenameTask,
   onArchiveTask,
   onDeleteTask,
   onCreateProject,
+  onDeleteProject,
   onOpenXray
 }: Props) {
   const [addingProj, setAddingProj] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
   const [projName, setProjName] = useState("");
   const [repoUrl, setRepoUrl] = useState("");
 
@@ -49,6 +55,36 @@ export function Sidebar({
 
   function renderTaskRow(task: Task, isArchived: boolean) {
     const active = task.id === activeTaskId;
+    const isEditing = editingTaskId === task.id;
+
+    if (isEditing) {
+      return (
+        <div key={task.id} className="px-2 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--primary)]">
+          <input
+            autoFocus
+            type="text"
+            value={editTitle}
+            onChange={(e) => setEditTitle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && editTitle.trim()) {
+                onRenameTask(task.id, editTitle.trim());
+                setEditingTaskId(null);
+              } else if (e.key === "Escape") {
+                setEditingTaskId(null);
+              }
+            }}
+            onBlur={() => {
+              if (editTitle.trim() && editTitle.trim() !== task.title) {
+                onRenameTask(task.id, editTitle.trim());
+              }
+              setEditingTaskId(null);
+            }}
+            className="w-full bg-transparent text-xs focus:outline-none"
+          />
+        </div>
+      );
+    }
+
     return (
       <div
         key={task.id}
@@ -68,6 +104,19 @@ export function Sidebar({
             ${task.total_cost_usd.toFixed(3)}
           </span>
           <div className="hidden group-hover:flex items-center gap-0.5">
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                setEditingTaskId(task.id);
+                setEditTitle(task.title);
+              }}
+              title="Rename task"
+              className="p-1 rounded hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+            >
+              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+              </svg>
+            </button>
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -178,15 +227,27 @@ export function Sidebar({
 
           <div className="space-y-0.5 text-xs">
             {projects.map((p) => (
-              <button
+              <div
                 key={p.id}
                 onClick={() => onNewTask(p.id)}
                 title="Start new task in this project"
-                className="w-full px-2 py-1.5 rounded-lg hover:bg-[var(--card)]/60 flex items-center justify-between transition-colors text-left"
+                className="group w-full px-2 py-1.5 rounded-lg hover:bg-[var(--card)]/60 flex items-center justify-between transition-colors cursor-pointer"
               >
                 <span className="truncate text-[var(--foreground)]">{p.name}</span>
-                <span className="px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono text-xs text-[var(--muted-foreground)]">{p.branch}</span>
-              </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <span className="group-hover:hidden px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono text-xs text-[var(--muted-foreground)]">{p.branch}</span>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDeleteProject(p.id);
+                    }}
+                    title="Delete project"
+                    className="hidden group-hover:block px-1 rounded text-[var(--muted-foreground)] hover:text-[var(--error)]"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
             ))}
             {projects.length === 0 && !addingProj && (
               <div className="px-2 py-1 text-xs text-[var(--muted-foreground)]">No projects yet</div>

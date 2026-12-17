@@ -77,6 +77,25 @@ async def sync_catalog(user: dict = Depends(auth.get_current_user)):
     return await openrouter.sync_model_catalog()
 
 
+@router.get("/catalog")
+def list_catalog(q: str = "", limit: int = 80, user: dict = Depends(auth.get_current_user)):
+    """Search synced OpenRouter models from SQLite."""
+    like = f"%{q.strip().lower()}%"
+    with get_db() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, name, context_length, prompt_price, completion_price,
+                   supports_tools, supports_vision, supports_cache
+            FROM model_catalog
+            WHERE lower(id) LIKE ? OR lower(name) LIKE ?
+            ORDER BY prompt_price ASC
+            LIMIT ?
+            """,
+            (like, like, max(1, min(limit, 200))),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
 @router.get("/analytics")
 def spend_analytics(user: dict = Depends(auth.get_current_user)):
     """Return 7-day spend, cache hit savings, local free turns, and top tasks."""

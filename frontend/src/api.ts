@@ -29,11 +29,15 @@ export const api = {
   saveSettings: (patch: Record<string, unknown>) =>
     req<{ ok: boolean }>("/api/settings", { method: "PUT", body: JSON.stringify(patch) }),
   syncCatalog: () => req<{ synced_count: number; synced_at: string }>("/api/catalog/sync", { method: "POST" }),
+  listCatalog: (q = "") =>
+    req<{ id: string; name: string; prompt_price: number }[]>(`/api/catalog?q=${encodeURIComponent(q)}`),
   analytics: () => req<SpendAnalytics>("/api/analytics"),
 
   listProjects: () => req<Project[]>("/api/projects"),
   createProject: (name: string, repo_url = "") =>
     req<Project>("/api/projects", { method: "POST", body: JSON.stringify({ name, repo_url }) }),
+  deleteProject: (projectId: string) =>
+    req<{ ok: boolean }>(`/api/projects/${projectId}`, { method: "DELETE" }),
 
   listTasks: () => req<Task[]>("/api/tasks"),
   createTask: (title = "New Task", project_id: string | null = null) =>
