@@ -5,6 +5,7 @@ import { CanvasPane } from "./components/CanvasPane";
 import { ChatStream } from "./components/ChatStream";
 import { CommandPalette, type CommandItem } from "./components/CommandPalette";
 import { Composer } from "./components/Composer";
+import { ProjectMemoryModal } from "./components/ProjectMemoryModal";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { TopHud } from "./components/TopHud";
@@ -43,6 +44,7 @@ export default function App() {
   const [xrayTab, setXrayTab] = useState<XrayTab>("xray");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
+  const [memoryProject, setMemoryProject] = useState<Project | null>(null);
   const [softCap, setSoftCap] = useState<number>(0.5);
   const [dismissedCaps, setDismissedCaps] = useState<Record<string, boolean>>({});
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -322,6 +324,13 @@ export default function App() {
             setTasks((prev) => prev.map((t) => (t.id === id ? updated : t)));
             showToast("Task renamed");
           }}
+          onMoveTask={async (id, projectId) => {
+            const updated = await api.updateTask(id, { project_id: projectId });
+            setTasks((prev) => prev.map((t) => (t.id === id ? updated : t)));
+            if (id === activeTaskId) await loadTaskDetail(id);
+            const targetName = projectId ? projects.find((p) => p.id === projectId)?.name || "Project" : "Quick Tasks";
+            showToast(`Moved to ${targetName}`);
+          }}
           onArchiveTask={handleArchiveTask}
           onDeleteTask={handleDeleteTask}
           onCreateProject={async (name, repoUrl) => {
@@ -334,12 +343,28 @@ export default function App() {
             setProjects((prev) => prev.filter((p) => p.id !== id));
             showToast("Project deleted");
           }}
+          onOpenProjectMemory={(p) => setMemoryProject(p)}
           onOpenXray={() => { setXrayTab("all"); setXrayOpen(true); }}
         />
 
         <main className="flex-1 flex flex-col min-w-0 relative">
           <div className="shrink-0 px-5 py-2 border-b border-[var(--border)] flex items-center justify-between gap-3">
-            <h1 className="text-sm font-semibold truncate">{activeTask?.title || "Loom"}</h1>
+            <div className="flex items-center gap-2 min-w-0">
+              <h1 className="text-sm font-semibold truncate">{activeTask?.title || "Loom"}</h1>
+              {activeTask?.project_id && (() => {
+                const proj = projects.find((p) => p.id === activeTask.project_id);
+                if (!proj) return null;
+                return (
+                  <button
+                    onClick={() => setMemoryProject(proj)}
+                    title="View or edit shared project memory"
+                    className="px-2 py-0.5 rounded-full border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] shrink-0"
+                  >
+                    {proj.name} · Shared Memory
+                  </button>
+                );
+              })()}
+            </div>
             <div className="flex items-center gap-3 shrink-0">
               <span className="text-xs font-mono text-[var(--muted-foreground)] truncate hidden sm:block">
                 {activeTask?.route_label || "Auto · Ready"}
@@ -497,6 +522,17 @@ export default function App() {
           setSettingsOpen(false);
           setAuthState({ checked: true, needsSetup: false, authenticated: false, role: "user" });
         }}
+      />
+
+      <ProjectMemoryModal
+        project={memoryProject}
+        onClose={() => setMemoryProject(null)}
+        onUpdated={(updated) => {
+          setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+          setMemoryProject(updated);
+          if (activeTaskId) loadTaskDetail(activeTaskId);
+        }}
+        onToast={showToast}
       />
 
       <CommandPalette

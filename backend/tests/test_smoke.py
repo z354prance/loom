@@ -85,6 +85,25 @@ class LoomSmokeTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertTrue(any(a.get("id") == "general" for a in r.json()))
 
+        r = self.client.post("/api/projects", json={"name": "smoke-proj", "repo_url": ""})
+        self.assertEqual(r.status_code, 200)
+        proj_id = r.json()["id"]
+
+        r = self.client.patch(f"/api/projects/{proj_id}", json={"shared_memory": "Use FastAPI and SQLite."})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json().get("shared_memory"), "Use FastAPI and SQLite.")
+
+        r = self.client.patch(f"/api/tasks/{task_id}", json={"project_id": proj_id})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json().get("project_id"), proj_id)
+
+        r = self.client.patch(f"/api/tasks/{task_id}", json={"project_id": None})
+        self.assertEqual(r.status_code, 200)
+        self.assertIsNone(r.json().get("project_id"))
+
+        r = self.client.delete(f"/api/projects/{proj_id}")
+        self.assertEqual(r.status_code, 200)
+
         r = self.client.delete(f"/api/tasks/{task_id}")
         self.assertEqual(r.status_code, 200)
 

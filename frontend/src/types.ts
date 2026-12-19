@@ -19,6 +19,7 @@ export interface Project {
   repo_url: string;
   workspace_path: string;
   branch: string;
+  shared_memory?: string;
 }
 
 export interface Task {

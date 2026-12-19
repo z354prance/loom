@@ -59,6 +59,7 @@ def init_db() -> None:
                 repo_url TEXT NOT NULL DEFAULT '',
                 workspace_path TEXT NOT NULL,
                 branch TEXT NOT NULL DEFAULT 'main',
+                shared_memory TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL,
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
             );
@@ -144,6 +145,10 @@ def init_db() -> None:
             )
         try:
             conn.execute("ALTER TABLE tasks ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+        except sqlite3.OperationalError:
+            pass
+        try:
+            conn.execute("ALTER TABLE projects ADD COLUMN shared_memory TEXT NOT NULL DEFAULT ''")
         except sqlite3.OperationalError:
             pass
 

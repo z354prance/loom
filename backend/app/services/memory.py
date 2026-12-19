@@ -108,10 +108,16 @@ async def save_memory(
     now = datetime.now(timezone.utc).isoformat()
 
     with get_db() as conn:
-        existing = conn.execute(
-            "SELECT id, content, embedding_json FROM memories WHERE user_id = ?",
-            (user_id,),
-        ).fetchall()
+        if project_id:
+            existing = conn.execute(
+                "SELECT id, content, embedding_json FROM memories WHERE user_id = ? AND (project_id IS NULL OR project_id = ?)",
+                (user_id, project_id),
+            ).fetchall()
+        else:
+            existing = conn.execute(
+                "SELECT id, content, embedding_json FROM memories WHERE user_id = ? AND project_id IS NULL",
+                (user_id,),
+            ).fetchall()
 
         for row in existing:
             old_emb = []
@@ -161,3 +167,77 @@ def delete_memory(user_id: str, memory_id: str) -> bool:
     with get_db() as conn:
         cur = conn.execute("DELETE FROM memories WHERE id = ? AND user_id = ?", (memory_id, user_id))
         return cur.rowcount > 0
+
+
+async def synthesize_project_memory(user_id: str, project_id: str) -> str:
+    """Distill project chats and memories into a compact, cache-friendly project brief ($0.00 on M4)."""
+    with get_db() as conn:
+        prow = conn.execute(
+            "SELECT id, name, shared_memory FROM projects WHERE id = ? AND user_id = ?",
+            (project_id, user_id),
+        ).fetchone()
+        if not prow:
+            return ""
+        mem_rows = conn.execute(
+            """
+            SELECT category, content
+            FROM memories
+            WHERE user_id = ? AND project_id = ?
+            ORDER BY use_count DESC, last_used_at DESC
+            LIMIT 15
+            """,
+            (user_id, project_id),
+        ).fetchall()
+        task_rows = conn.execute(
+            """
+            SELECT id, title, compacted_summary
+            FROM tasks
+            WHERE user_id = ? AND project_id = ?
+            ORDER BY updated_at DESC
+            LIMIT 6
+            """,
+            (user_id, project_id),
+        ).fetchall()
+
+        snippets: list[str] = []
+        for t in task_rows:
+            summary = (t["compacted_summary"] or "").strip()
+            if summary:
+                snippets.append(f"Chat '{t['title']}': {summary[:600]}")
+            else:
+                msg_rows = conn.execute(
+                    """
+                    SELECT content FROM messages
+                    WHERE task_id = ? AND role = 'assistant' AND undone = 0
+                    ORDER BY created_at DESC LIMIT 2
+                    """,
+                    (t["id"],),
+                ).fetchall()
+                if msg_rows:
+                    joined = " | ".join((m["content"] or "")[:400].strip() for m in reversed(msg_rows))
+                    snippets.append(f"Chat '{t['title']}': {joined}")
+
+    mem_block = "\n".join(f"- [{m['category']}] {m['content']}" for m in mem_rows)
+    chat_block = "\n".join(snippets)
+    source_text = f"Project: {prow['name']}\n"
+    if mem_block:
+        source_text += f"\nProject Memories:\n{mem_block}\n"
+    if chat_block:
+        source_text += f"\nRecent Project Chats:\n{chat_block}\n"
+
+    existing_brief = (prow["shared_memory"] or "").strip()
+    if not mem_block and not chat_block:
+        return existing_brief
+
+    try:
+        synthesized = await local_m4.compact_turns(existing_brief, source_text[:6000])
+    except Exception:
+        synthesized = existing_brief or source_text[:1200]
+
+    clean_brief = (synthesized or existing_brief or source_text).strip()[:1200]
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE projects SET shared_memory = ? WHERE id = ? AND user_id = ?",
+            (clean_brief, project_id, user_id),
+        )
+    return clean_brief

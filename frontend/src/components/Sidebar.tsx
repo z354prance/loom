@@ -10,10 +10,12 @@ interface Props {
   onSelectTask: (id: string) => void;
   onNewTask: (projectId?: string | null) => void;
   onRenameTask: (id: string, title: string) => void;
+  onMoveTask: (id: string, projectId: string | null) => void;
   onArchiveTask: (id: string, archived: boolean) => void;
   onDeleteTask: (id: string) => void;
   onCreateProject: (name: string, repoUrl: string) => Promise<void>;
   onDeleteProject: (id: string) => void;
+  onOpenProjectMemory: (project: Project) => void;
   onOpenXray: () => void;
 }
 
@@ -26,15 +28,19 @@ export function Sidebar({
   onSelectTask,
   onNewTask,
   onRenameTask,
+  onMoveTask,
   onArchiveTask,
   onDeleteTask,
   onCreateProject,
   onDeleteProject,
+  onOpenProjectMemory,
   onOpenXray
 }: Props) {
   const [addingProj, setAddingProj] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [movingTaskId, setMovingTaskId] = useState<string | null>(null);
+  const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
   const [editTitle, setEditTitle] = useState("");
   const [projName, setProjName] = useState("");
   const [repoUrl, setRepoUrl] = useState("");
@@ -42,6 +48,7 @@ export function Sidebar({
   if (!open) return null;
 
   const activeTasks = tasks.filter((t) => !t.archived);
+  const quickTasks = activeTasks.filter((t) => !t.project_id);
   const archivedTasks = tasks.filter((t) => !!t.archived);
 
   async function submitProject(e: React.FormEvent) {
@@ -56,6 +63,34 @@ export function Sidebar({
   function renderTaskRow(task: Task, isArchived: boolean) {
     const active = task.id === activeTaskId;
     const isEditing = editingTaskId === task.id;
+    const isMoving = movingTaskId === task.id;
+
+    if (isMoving) {
+      return (
+        <div key={task.id} className="px-2 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--primary)]">
+          <select
+            autoFocus
+            value={task.project_id || ""}
+            onChange={(e) => {
+              const val = e.target.value || null;
+              setMovingTaskId(null);
+              if (val !== (task.project_id || null)) {
+                onMoveTask(task.id, val);
+              }
+            }}
+            onBlur={() => setMovingTaskId(null)}
+            className="w-full bg-[var(--card)] text-xs text-[var(--foreground)] focus:outline-none"
+          >
+            <option value="">Quick Tasks (Standalone)</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                Project: {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      );
+    }
 
     if (isEditing) {
       return (
@@ -104,6 +139,20 @@ export function Sidebar({
             ${task.total_cost_usd.toFixed(3)}
           </span>
           <div className="hidden group-hover:flex items-center gap-0.5">
+            {!isArchived && (projects.length > 0 || task.project_id) && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMovingTaskId(task.id);
+                }}
+                title="Move to project"
+                className="p-1 rounded hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
+                </svg>
+              </button>
+            )}
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -171,9 +220,9 @@ export function Sidebar({
         <div>
           <div className="px-2 pb-1 text-xs font-medium text-[var(--muted-foreground)]">Quick Tasks</div>
           <div className="space-y-0.5">
-            {activeTasks.map((task) => renderTaskRow(task, false))}
-            {activeTasks.length === 0 && (
-              <div className="px-2 py-1 text-xs text-[var(--muted-foreground)]">No active tasks</div>
+            {quickTasks.map((task) => renderTaskRow(task, false))}
+            {quickTasks.length === 0 && (
+              <div className="px-2 py-1 text-xs text-[var(--muted-foreground)]">No standalone tasks</div>
             )}
           </div>
         </div>
@@ -225,30 +274,87 @@ export function Sidebar({
             </form>
           )}
 
-          <div className="space-y-0.5 text-xs">
-            {projects.map((p) => (
-              <div
-                key={p.id}
-                onClick={() => onNewTask(p.id)}
-                title="Start new task in this project"
-                className="group w-full px-2 py-1.5 rounded-lg hover:bg-[var(--card)]/60 flex items-center justify-between transition-colors cursor-pointer"
-              >
-                <span className="truncate text-[var(--foreground)]">{p.name}</span>
-                <div className="flex items-center gap-1 shrink-0">
-                  <span className="group-hover:hidden px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono text-xs text-[var(--muted-foreground)]">{p.branch}</span>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDeleteProject(p.id);
-                    }}
-                    title="Delete project"
-                    className="hidden group-hover:block px-1 rounded text-[var(--muted-foreground)] hover:text-[var(--error)]"
+          <div className="space-y-1.5 text-xs">
+            {projects.map((p) => {
+              const projTasks = activeTasks.filter((t) => t.project_id === p.id);
+              const isCollapsed = !!collapsedProjects[p.id];
+              return (
+                <div key={p.id}>
+                  <div
+                    onClick={() =>
+                      setCollapsedProjects((prev) => ({ ...prev, [p.id]: !prev[p.id] }))
+                    }
+                    className="group w-full px-2 py-1.5 rounded-lg hover:bg-[var(--card)]/60 flex items-center justify-between transition-colors cursor-pointer"
                   >
-                    ×
-                  </button>
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-[10px] text-[var(--muted-foreground)] w-3 text-center shrink-0">
+                        {isCollapsed ? "▸" : "▾"}
+                      </span>
+                      <span className="truncate font-medium text-[var(--foreground)]">{p.name}</span>
+                      {p.shared_memory && (
+                        <span
+                          title="Shared project brief active"
+                          className="w-1.5 h-1.5 rounded-full bg-[var(--chart-2)] shrink-0"
+                        />
+                      )}
+                    </span>
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <span className="group-hover:hidden px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono text-xs text-[var(--muted-foreground)]">
+                        {projTasks.length}
+                      </span>
+                      <div className="hidden group-hover:flex items-center gap-0.5">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCollapsedProjects((prev) => ({ ...prev, [p.id]: false }));
+                            onNewTask(p.id);
+                          }}
+                          title="New chat in this project"
+                          className="p-1 rounded hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] font-mono"
+                        >
+                          +
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenProjectMemory(p);
+                          }}
+                          title="Project shared memory"
+                          className="p-1 rounded hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                        >
+                          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                          </svg>
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteProject(p.id);
+                          }}
+                          title="Delete project"
+                          className="p-1 rounded hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--error)]"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  {!isCollapsed && (
+                    <div className="pl-2.5 ml-1.5 border-l border-[var(--border)] space-y-0.5 mt-0.5">
+                      {projTasks.map((t) => renderTaskRow(t, false))}
+                      {projTasks.length === 0 && (
+                        <button
+                          onClick={() => onNewTask(p.id)}
+                          className="w-full text-left px-2 py-1 rounded text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                        >
+                          + Start first chat
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
             {projects.length === 0 && !addingProj && (
               <div className="px-2 py-1 text-xs text-[var(--muted-foreground)]">No projects yet</div>
             )}

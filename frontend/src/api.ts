@@ -96,13 +96,17 @@ export const api = {
   listProjects: () => req<Project[]>("/api/projects"),
   createProject: (name: string, repo_url = "") =>
     req<Project>("/api/projects", { method: "POST", body: JSON.stringify({ name, repo_url }) }),
+  updateProject: (projectId: string, patch: { shared_memory: string }) =>
+    req<Project>(`/api/projects/${projectId}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  syncProjectMemory: (projectId: string) =>
+    req<Project>(`/api/projects/${projectId}/sync-memory`, { method: "POST" }),
   deleteProject: (projectId: string) =>
     req<{ ok: boolean }>(`/api/projects/${projectId}`, { method: "DELETE" }),
 
   listTasks: () => req<Task[]>("/api/tasks"),
   createTask: (title = "New Task", project_id: string | null = null) =>
     req<Task>("/api/tasks", { method: "POST", body: JSON.stringify({ title, project_id }) }),
-  updateTask: (taskId: string, patch: { archived?: boolean; title?: string }) =>
+  updateTask: (taskId: string, patch: { archived?: boolean; title?: string; project_id?: string | null }) =>
     req<Task>(`/api/tasks/${taskId}`, { method: "PATCH", body: JSON.stringify(patch) }),
   deleteTask: (taskId: string) =>
     req<{ ok: boolean }>(`/api/tasks/${taskId}`, { method: "DELETE" }),

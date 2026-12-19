@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from .. import auth
 from ..config import MEDIA_DIR, PROJECTS_DIR, WORKSPACES_DIR
 from ..db import get_all_settings, get_db
-from ..services import agent, context
+from ..services import agent, context, memory
 from ..tools import workspace
 
 router = APIRouter(prefix="/api", tags=["chat"])
@@ -48,6 +48,11 @@ class UpdateSummaryPayload(BaseModel):
 class UpdateTaskPayload(BaseModel):
     archived: bool | None = None
     title: str | None = None
+    project_id: str | None = None
+
+
+class UpdateProjectPayload(BaseModel):
+    shared_memory: str = ""
 
 
 class GitCommitPayload(BaseModel):
@@ -85,7 +90,33 @@ def create_project(payload: CreateProjectPayload, user: dict = Depends(auth.get_
             "INSERT INTO projects (id, user_id, name, repo_url, workspace_path, branch, created_at) VALUES (?, ?, ?, ?, ?, 'main', ?)",
             (proj_id, user["id"], safe_name, payload.repo_url.strip(), str(ws_path), now),
         )
-    return {"id": proj_id, "name": safe_name, "workspace_path": str(ws_path), "branch": "main"}
+    return {"id": proj_id, "name": safe_name, "workspace_path": str(ws_path), "branch": "main", "shared_memory": ""}
+
+
+@router.patch("/projects/{project_id}")
+def update_project(project_id: str, payload: UpdateProjectPayload, user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        prow = conn.execute("SELECT * FROM projects WHERE id = ? AND user_id = ?", (project_id, user["id"])).fetchone()
+        if not prow:
+            raise HTTPException(status_code=404, detail="Project not found")
+        conn.execute(
+            "UPDATE projects SET shared_memory = ? WHERE id = ? AND user_id = ?",
+            (payload.shared_memory.strip()[:1500], project_id, user["id"]),
+        )
+        updated = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    return dict(updated)
+
+
+@router.post("/projects/{project_id}/sync-memory")
+async def sync_project_memory(project_id: str, user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        prow = conn.execute("SELECT id FROM projects WHERE id = ? AND user_id = ?", (project_id, user["id"])).fetchone()
+        if not prow:
+            raise HTTPException(status_code=404, detail="Project not found")
+    await memory.synthesize_project_memory(user["id"], project_id)
+    with get_db() as conn:
+        updated = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+    return dict(updated)
 
 
 @router.delete("/projects/{project_id}")
@@ -143,6 +174,25 @@ def update_task(task_id: str, payload: UpdateTaskPayload, user: dict = Depends(a
             conn.execute("UPDATE tasks SET archived = ? WHERE id = ?", (1 if payload.archived else 0, task_id))
         if payload.title is not None and payload.title.strip():
             conn.execute("UPDATE tasks SET title = ? WHERE id = ?", (payload.title.strip(), task_id))
+        if "project_id" in payload.model_fields_set:
+            if payload.project_id:
+                prow = conn.execute(
+                    "SELECT workspace_path FROM projects WHERE id = ? AND user_id = ?",
+                    (payload.project_id, user["id"]),
+                ).fetchone()
+                if not prow:
+                    raise HTTPException(status_code=404, detail="Project not found")
+                conn.execute(
+                    "UPDATE tasks SET project_id = ?, workspace_path = ? WHERE id = ?",
+                    (payload.project_id, prow["workspace_path"], task_id),
+                )
+            else:
+                ws_path = str(WORKSPACES_DIR / f"task-{task_id[:8]}")
+                Path(ws_path).mkdir(parents=True, exist_ok=True)
+                conn.execute(
+                    "UPDATE tasks SET project_id = NULL, workspace_path = ? WHERE id = ?",
+                    (ws_path, task_id),
+                )
         updated = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
     return dict(updated)
 

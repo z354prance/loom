@@ -20,6 +20,7 @@ def build_pinned_system_prompt(
     workspace_path: str,
     project_name: str | None,
     agent_system_prompt: str = "",
+    project_memory: str = "",
 ) -> str:
     """Construct the stable prompt prefix so OpenRouter prompt caching hits."""
     profile_block = user_profile.strip() or "User runs Loom on Unraid with a 24GB M4 Mac Mini on LAN."
@@ -30,6 +31,8 @@ def build_pinned_system_prompt(
         f"{proj_line}\n"
         f"User Profile: {profile_block}"
     )
+    if project_memory.strip():
+        base += f"\nShared Project Brief (pinned, cached):\n{project_memory.strip()[:1200]}"
     if agent_system_prompt.strip():
         base += f"\nAgent Role Instructions: {agent_system_prompt.strip()}"
     return base
@@ -42,13 +45,25 @@ async def assemble_context(
     project_name: str | None = None,
     multimodal_user_content: list[dict[str, Any]] | None = None,
     agent_system_prompt: str = "",
+    project_memory: str = "",
 ) -> dict[str, Any]:
     """Assemble prompt messages + exact token breakdown for Context X-Ray."""
+    if task.get("project_id") and (not project_name or not project_memory):
+        with get_db() as conn:
+            prow = conn.execute(
+                "SELECT name, shared_memory FROM projects WHERE id = ?",
+                (task["project_id"],),
+            ).fetchone()
+            if prow:
+                project_name = project_name or prow["name"]
+                project_memory = project_memory or (prow["shared_memory"] or "")
+
     system_text = build_pinned_system_prompt(
         user.get("user_profile", ""),
         task["workspace_path"],
         project_name,
         agent_system_prompt=agent_system_prompt,
+        project_memory=project_memory,
     )
 
     memories = await retrieve_relevant_memories(
