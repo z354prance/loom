@@ -18,6 +18,9 @@ export default function App() {
     role: "user"
   });
   const abortRef = useRef<AbortController | null>(null);
+  const deltaBufRef = useRef("");
+  const thinkingBufRef = useRef("");
+  const rafRef = useRef<number | null>(null);
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -183,10 +186,22 @@ export default function App() {
   async function handleSend(prompt: string, attachments: Attachment[] = []) {
     if (!activeTaskId) return;
     setSending(true);
+    deltaBufRef.current = "";
+    thinkingBufRef.current = "";
     setStreamingText("");
     setStreamingThinking("");
     setStreamingModel(selectedModel || status?.hermes.default_model || "Hermes");
     setStreamingStatus("Connecting to Hermes...");
+
+    const scheduleFlush = () => {
+      if (rafRef.current !== null) return;
+      rafRef.current = window.requestAnimationFrame(() => {
+        rafRef.current = null;
+        setStreamingText(deltaBufRef.current);
+        setStreamingThinking(thinkingBufRef.current);
+      });
+    };
+
     const attSuffix = attachments.length > 0 ? `\n\n[Attached: ${attachments.map((a) => a.filename).join(", ")}]` : "";
     const optimistic: Message = {
       id: `opt-${Date.now()}`,
@@ -216,9 +231,11 @@ export default function App() {
             setStreamingModel(ev.model || "Hermes");
             setStreamingStatus("");
           } else if (ev.type === "thinking") {
-            setStreamingThinking((prev) => prev + (ev.content || ""));
+            thinkingBufRef.current += ev.content || "";
+            scheduleFlush();
           } else if (ev.type === "delta") {
-            setStreamingText((prev) => prev + (ev.content || ""));
+            deltaBufRef.current += ev.content || "";
+            scheduleFlush();
           } else if (ev.type === "error") {
             showToast(ev.message || "Stream error");
           }
@@ -233,6 +250,12 @@ export default function App() {
         showToast(err.message || "Request failed");
       }
     } finally {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      deltaBufRef.current = "";
+      thinkingBufRef.current = "";
       abortRef.current = null;
       setSending(false);
       setStreamingText("");
@@ -362,7 +385,7 @@ export default function App() {
           />
 
           {activeTask && activeTask.total_cost_usd >= softCap && !dismissedCaps[activeTask.id] && (
-            <div className="max-w-2xl mx-auto w-full px-4 sm:px-6 pb-2">
+            <div className="max-w-3xl mx-auto w-full px-4 sm:px-6 pb-2">
               <div className="px-3.5 py-2 rounded-xl border border-[var(--warning)]/40 bg-[var(--warning)]/10 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-[var(--warning)] font-medium">
                   Task spend (${activeTask.total_cost_usd.toFixed(3)}) reached your ${softCap.toFixed(2)} alert

@@ -1,14 +1,14 @@
 interface Props {
-  size?: "sm" | "lg";
+  size?: "sm" | "md" | "lg";
   mood?: "idle" | "thinking" | "streaming";
 }
 
 export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
   const isLg = size === "lg";
-  const px = isLg ? 76 : 22;
+  const px = size === "lg" ? 88 : size === "md" ? 40 : 32;
   const wrapClass = isLg
     ? "mascot-float select-none shrink-0 drop-shadow-[0_6px_18px_rgba(245,158,11,0.28)]"
-    : `select-none shrink-0 inline-flex items-center justify-center ${
+    : `select-none shrink-0 inline-flex items-center justify-center rounded-xl bg-[#141222] border border-amber-500/30 p-0.5 shadow-[0_2px_10px_rgba(245,158,11,0.14)] ${
         mood === "thinking" ? "mascot-tilt" : mood === "streaming" ? "mascot-pulse" : ""
       }`;
 
