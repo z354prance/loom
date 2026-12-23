@@ -9,7 +9,6 @@ export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
   const isLg = size === "lg";
   const isMd = size === "md";
   const px = isLg ? 92 : isMd ? 42 : 34;
-  const rx = isLg ? 16 : isMd ? 12 : 8;
   const active = mood === "thinking" || mood === "streaming";
   const [hovered, setHovered] = useState(false);
 
@@ -17,26 +16,16 @@ export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
   const glowId = `hermesGlow-${rawId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
   const isHappy = mood === "streaming" || (mood === "idle" && hovered);
-  const wingLClass =
-    mood === "streaming"
-      ? "hermes-wing-l-fast"
-      : mood === "thinking" || (mood === "idle" && hovered)
-        ? "hermes-wing-l-soft"
-        : "";
-  const wingRClass =
-    mood === "streaming"
-      ? "hermes-wing-r-fast"
-      : mood === "thinking" || (mood === "idle" && hovered)
-        ? "hermes-wing-r-soft"
-        : "";
+  const wingLClass = isHappy ? "hermes-wing-l-soft" : "";
+  const wingRClass = isHappy ? "hermes-wing-r-soft" : "";
 
   const wrapClass = isLg
     ? "relative inline-flex items-center justify-center mascot-float select-none shrink-0 drop-shadow-[0_6px_18px_rgba(245,158,11,0.28)]"
-    : `relative inline-flex items-center justify-center rounded-xl bg-[#141222] border border-amber-500/30 hover:border-amber-400/70 hover:scale-105 transition-transform p-0.5 select-none shrink-0 ${
+    : `relative inline-flex items-center justify-center rounded-xl bg-[#141222] border hover:border-amber-400/70 hover:scale-105 transition-transform p-0.5 select-none shrink-0 ${
         active
-          ? "shadow-[0_0_16px_rgba(245,158,11,0.28)]"
-          : "shadow-[0_2px_10px_rgba(245,158,11,0.14)]"
-      } ${mood === "thinking" ? "avatar-breathe" : mood === "streaming" ? "mascot-pulse" : ""}`;
+          ? "border-amber-400/55 shadow-[0_0_14px_rgba(245,158,11,0.24)]"
+          : "border-amber-500/30 shadow-[0_2px_10px_rgba(245,158,11,0.14)]"
+      }`;
 
   return (
     <span
@@ -165,28 +154,18 @@ export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
         )}
 
         {/* Expressive mouth */}
-        {mood === "thinking" ? (
-          <path
-            d="M45 64C46.8 64.9 49.2 64.9 51 64"
-            stroke="#FCD34D"
-            strokeWidth="2.1"
-            strokeLinecap="round"
-          />
-        ) : mood === "streaming" ? (
-          <g className="hermes-talk">
-            <path
-              d="M44 62.5C44.5 66.2 51.5 66.2 52 62.5Z"
-              fill="#FDE047"
-              stroke="#FCD34D"
-              strokeWidth="1.2"
-              strokeLinejoin="round"
-            />
-          </g>
-        ) : hovered ? (
+        {isHappy ? (
           <path
             d="M43.2 62.8C45.5 66.2 50.5 66.2 52.8 62.8"
             stroke="#FDE047"
             strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+        ) : mood === "thinking" ? (
+          <path
+            d="M45 64C46.8 64.9 49.2 64.9 51 64"
+            stroke="#FCD34D"
+            strokeWidth="2.1"
             strokeLinecap="round"
           />
         ) : (
@@ -221,28 +200,6 @@ export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
           </radialGradient>
         </defs>
       </svg>
-
-      {active && !isLg && (
-        <svg
-          className="pointer-events-none absolute inset-0 w-full h-full"
-          viewBox="0 0 64 64"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-        >
-          <rect
-            x="1.5"
-            y="1.5"
-            width="61"
-            height="61"
-            rx={rx}
-            stroke="#fbbf24"
-            strokeWidth="2.2"
-            strokeDasharray="36 188"
-            strokeLinecap="round"
-            className="avatar-orbit"
-          />
-        </svg>
-      )}
     </span>
   );
 }
