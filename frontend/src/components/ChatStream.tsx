@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Message, ToolLog } from "../types";
+import type { LiveToolCall, Message, ToolLog } from "../types";
 import { HermesMascot } from "./HermesMascot";
 import { MarkdownContent } from "./MarkdownContent";
 
@@ -8,7 +8,7 @@ interface Props {
   sending: boolean;
   streamingText: string;
   streamingThinking?: string;
-  streamingTools?: string[];
+  streamingTools?: LiveToolCall[];
   streamingModel: string;
   streamingStatus: string;
   onStarterPrompt: (prompt: string) => void;
@@ -24,6 +24,19 @@ const STARTERS = [
 
 function approxTokens(text: string): number {
   return Math.max(1, Math.round(text.length / 4));
+}
+
+function formatToolName(raw: string): string {
+  const s = raw.trim();
+  if (s.startsWith("mcp__")) {
+    const parts = s.slice(5).split("__").filter(Boolean);
+    if (parts.length >= 2) {
+      const server = parts[0].replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+      const tool = parts.slice(1).join(" ").replace(/[-_]+/g, " ");
+      return `${server} · ${tool}`;
+    }
+  }
+  return s.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 export function ChatStream({
@@ -173,18 +186,32 @@ export function ChatStream({
                 return (
                   <div className="space-y-1.5">
                     {callTools.length > 0 && (
-                      <details className="group text-[11px] font-mono">
-                        <summary className="list-none cursor-pointer inline-flex items-center gap-1.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)] select-none transition-colors [&::-webkit-details-marker]:hidden">
-                          <span className="text-[var(--primary)]/80 inline-block transition-transform group-open:rotate-90">▸</span>
+                      <details open className="group text-[11px] font-mono">
+                        <summary className="list-none cursor-pointer inline-flex items-center gap-1.5 text-[var(--primary)]/90 hover:text-[var(--primary)] select-none transition-colors [&::-webkit-details-marker]:hidden">
+                          <span className="inline-block transition-transform group-open:rotate-90">▸</span>
                           <span>Tool calls ({callTools.length})</span>
                         </summary>
-                        <div className="mt-1 pl-3 ml-1.5 border-l border-[var(--border)] space-y-0.5 text-[11px] text-[var(--muted-foreground)]">
-                          {callTools.map((log, i) => (
-                            <div key={i} className="flex items-center gap-1.5">
-                              <span className="text-[var(--primary)] text-[9px]">●</span>
-                              <span className="truncate">{log.name}</span>
-                            </div>
-                          ))}
+                        <div className="mt-1 pl-3 ml-1.5 border-l border-[var(--primary)]/35 space-y-1.5 text-[11px]">
+                          {callTools.map((log, i) => {
+                            const meta = [
+                              log.summary ? log.summary : "",
+                              typeof log.duration_s === "number" ? `(${log.duration_s.toFixed(1)}s)` : ""
+                            ].filter(Boolean).join(" ");
+                            return (
+                              <div key={i} className="space-y-0.5">
+                                <div className="flex items-center gap-1.5 text-[var(--foreground)]/90">
+                                  <span className="text-[var(--primary)] text-[9px]">●</span>
+                                  <span className="truncate">{formatToolName(log.name)}</span>
+                                </div>
+                                {meta && (
+                                  <div className="pl-3.5 text-[var(--muted-foreground)] truncate flex items-center gap-1">
+                                    <span className="text-[var(--primary)]/50">└─</span>
+                                    <span className="truncate">{meta}</span>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
                       </details>
                     )}
@@ -244,17 +271,31 @@ export function ChatStream({
           <div className="ml-5 pl-4 hermes-rail space-y-2.5">
             {streamingTools.length > 0 && (
               <details open className="group text-[11px] font-mono">
-                <summary className="list-none cursor-pointer inline-flex items-center gap-1.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)] select-none transition-colors [&::-webkit-details-marker]:hidden">
-                  <span className="text-[var(--primary)]/80 inline-block transition-transform group-open:rotate-90">▸</span>
+                <summary className="list-none cursor-pointer inline-flex items-center gap-1.5 text-[var(--primary)]/90 hover:text-[var(--primary)] select-none transition-colors [&::-webkit-details-marker]:hidden">
+                  <span className="inline-block transition-transform group-open:rotate-90">▸</span>
                   <span>Tool calls ({streamingTools.length})</span>
                 </summary>
-                <div className="mt-1 pl-3 ml-1.5 border-l border-[var(--border)] space-y-0.5 text-[11px] text-[var(--muted-foreground)]">
-                  {streamingTools.map((t, i) => (
-                    <div key={i} className="flex items-center gap-1.5">
-                      <span className="text-[var(--primary)] text-[9px] animate-pulse">●</span>
-                      <span className="truncate">{t}</span>
-                    </div>
-                  ))}
+                <div className="mt-1 pl-3 ml-1.5 border-l border-[var(--primary)]/35 space-y-1.5 text-[11px]">
+                  {streamingTools.map((t) => {
+                    const meta = [
+                      t.args ? t.args : "",
+                      typeof t.duration_s === "number" ? `(${t.duration_s.toFixed(1)}s)` : ""
+                    ].filter(Boolean).join(" ");
+                    return (
+                      <div key={t.id} className="space-y-0.5">
+                        <div className="flex items-center gap-1.5 text-[var(--foreground)]/90">
+                          <span className={`text-[var(--primary)] text-[9px] ${t.done ? "" : "animate-pulse"}`}>●</span>
+                          <span className="truncate">{formatToolName(t.name)}</span>
+                        </div>
+                        {meta && (
+                          <div className="pl-3.5 text-[var(--muted-foreground)] truncate flex items-center gap-1">
+                            <span className="text-[var(--primary)]/50">└─</span>
+                            <span className="truncate">{meta}</span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </details>
             )}

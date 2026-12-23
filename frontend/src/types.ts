@@ -35,6 +35,15 @@ export interface ToolLog {
   name: string;
   summary: string;
   raw: string;
+  duration_s?: number;
+}
+
+export interface LiveToolCall {
+  id: string;
+  name: string;
+  args: string;
+  done: boolean;
+  duration_s?: number;
 }
 
 export interface Message {

@@ -19,17 +19,28 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.main import app  # noqa: E402
 
 
-async def _mock_hermes_stream(messages, model="", session_id="", timeout=180.0):
+async def _mock_hermes_responses_stream(
+    input_content,
+    fallback_messages=None,
+    model="",
+    previous_response_id="",
+    session_id="",
+    timeout=180.0,
+):
     yield {"type": "route", "model": model or "deepseek/deepseek-v4-pro"}
+    yield {"type": "tool_start", "id": "call-1", "name": "mcp__hindsight__recall", "args": "homelab setup"}
+    yield {"type": "tool_done", "id": "call-1", "name": "mcp__hindsight__recall", "args": "homelab setup", "duration_s": 0.1}
     yield {"type": "thinking", "content": "Checking context..."}
     yield {"type": "delta", "content": "Hello from "}
     yield {"type": "delta", "content": "Hermes!"}
     yield {
         "type": "done",
-        "generation_id": "gen-test-1",
+        "response_id": "resp-test-1",
+        "generation_id": "resp-test-1",
         "model": model or "deepseek/deepseek-v4-pro",
         "content": "Hello from Hermes!",
         "thinking": "Checking context...",
+        "tool_logs": [{"name": "mcp__hindsight__recall", "summary": "homelab setup", "duration_s": 0.1, "raw": ""}],
         "prompt_tokens": 100,
         "cached_tokens": 50,
         "completion_tokens": 10,
@@ -124,9 +135,9 @@ class ThinLoomSmokeTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["preview_url"], "")
 
-        # Mocked Hermes SSE stream
+        # Mocked Hermes /v1/responses SSE stream
         with (
-            patch("app.providers.hermes.chat_completion_stream", side_effect=_mock_hermes_stream),
+            patch("app.providers.hermes.responses_stream", side_effect=_mock_hermes_responses_stream),
             patch("app.providers.openrouter.fetch_credits", new=AsyncMock(return_value={"configured": True, "remaining_usd": 12.34, "total_usage": 1.0})),
             patch("app.providers.openrouter.fetch_key_usage", new=AsyncMock(return_value={"configured": True, "usage": 1.0, "usage_daily": 0.05})),
         ):
@@ -136,12 +147,14 @@ class ThinLoomSmokeTests(unittest.TestCase):
             )
         self.assertEqual(r.status_code, 200)
         self.assertIn("Hello from ", r.text)
+        self.assertIn('"type": "tool_start"', r.text)
         self.assertIn('"type": "done"', r.text)
 
-        # Verify persisted messages and spend ledger
+        # Verify persisted messages, response_id, and spend ledger
         detail = self.client.get(f"/api/tasks/{task_id}").json()
         self.assertEqual(len(detail["messages"]), 2)
         self.assertEqual(detail["messages"][1]["content"], "Hello from Hermes!")
+        self.assertEqual(detail["task"]["hermes_response_id"], "resp-test-1")
         self.assertAlmostEqual(detail["task"]["total_cost_usd"], 0.0012, places=6)
 
         analytics = self.client.get("/api/analytics").json()

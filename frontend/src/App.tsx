@@ -8,7 +8,7 @@ import { Composer } from "./components/Composer";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { TopHud } from "./components/TopHud";
-import type { Attachment, Message, Project, SystemStatus, Task } from "./types";
+import type { Attachment, LiveToolCall, Message, Project, SystemStatus, Task } from "./types";
 
 export default function App() {
   const [authState, setAuthState] = useState<{ checked: boolean; needsSetup: boolean; authenticated: boolean; role: string }>({
@@ -30,7 +30,7 @@ export default function App() {
   const [sending, setSending] = useState(false);
   const [streamingText, setStreamingText] = useState("");
   const [streamingThinking, setStreamingThinking] = useState("");
-  const [streamingTools, setStreamingTools] = useState<string[]>([]);
+  const [streamingTools, setStreamingTools] = useState<LiveToolCall[]>([]);
   const [streamingModel, setStreamingModel] = useState("");
   const [streamingStatus, setStreamingStatus] = useState("");
 
@@ -245,8 +245,42 @@ export default function App() {
           } else if (ev.type === "route") {
             setStreamingModel(ev.model || "Hermes");
             setStreamingStatus("");
+          } else if (ev.type === "tool_start" && ev.name) {
+            const id = String(ev.id || ev.name);
+            setStreamingTools((prev) =>
+              prev.some((t) => t.id === id)
+                ? prev
+                : [...prev, { id, name: String(ev.name), args: String(ev.args || ""), done: false }]
+            );
+          } else if (ev.type === "tool_update" && ev.id) {
+            setStreamingTools((prev) =>
+              prev.map((t) =>
+                t.id === ev.id
+                  ? { ...t, name: String(ev.name || t.name), args: String(ev.args ?? t.args) }
+                  : t
+              )
+            );
+          } else if (ev.type === "tool_done" && ev.id) {
+            setStreamingTools((prev) =>
+              prev.map((t) =>
+                t.id === ev.id
+                  ? {
+                      ...t,
+                      name: String(ev.name || t.name),
+                      args: String(ev.args ?? t.args),
+                      done: true,
+                      duration_s: typeof ev.duration_s === "number" ? ev.duration_s : t.duration_s
+                    }
+                  : t
+              )
+            );
           } else if (ev.type === "tool" && ev.name) {
-            setStreamingTools((prev) => (prev.includes(ev.name) ? prev : [...prev, ev.name]));
+            const id = String(ev.name);
+            setStreamingTools((prev) =>
+              prev.some((t) => t.id === id)
+                ? prev
+                : [...prev, { id, name: id, args: "", done: false }]
+            );
           } else if (ev.type === "thinking") {
             thinkingBufRef.current += ev.content || "";
             scheduleFlush();

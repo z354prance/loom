@@ -232,7 +232,21 @@ async def run_turn_stream(
         ws_path, user_prompt, attachments
     )
 
-    llm_messages = _build_hermes_messages(task_id, enriched_prompt, multimodal_content)
+    fallback_messages = _build_hermes_messages(task_id, enriched_prompt, multimodal_content)
+    prev_response_id = str(task.get("hermes_response_id") or "").strip()
+
+    if multimodal_content:
+        parts: list[dict[str, Any]] = []
+        for blk in multimodal_content:
+            if blk.get("type") == "text":
+                parts.append({"type": "input_text", "text": str(blk.get("text") or "")})
+            elif blk.get("type") == "image_url":
+                url_val = (blk.get("image_url") or {}).get("url") or ""
+                if url_val:
+                    parts.append({"type": "input_image", "image_url": url_val})
+        input_content: Any = [{"role": "user", "content": parts}]
+    else:
+        input_content = enriched_prompt
 
     user_msg_id = str(uuid.uuid4())
     with get_db() as conn:
@@ -253,12 +267,14 @@ async def run_turn_stream(
 
     content_parts: list[str] = []
     thinking_parts: list[str] = []
-    tool_names: list[str] = []
+    fallback_tool_logs: list[dict[str, Any]] = []
     done_ev: dict[str, Any] | None = None
 
-    async for ev in hermes.chat_completion_stream(
-        messages=llm_messages,
+    async for ev in hermes.responses_stream(
+        input_content=input_content,
+        fallback_messages=fallback_messages,
         model=model,
+        previous_response_id=prev_response_id,
         session_id=task_id,
     ):
         ev_type = ev.get("type")
@@ -267,11 +283,12 @@ async def run_turn_stream(
         elif ev_type == "thinking":
             thinking_parts.append(ev.get("content", ""))
             yield {"type": "thinking", "content": ev.get("content", "")}
-        elif ev_type == "tool":
-            tname = str(ev.get("name") or "").strip()
-            if tname:
-                tool_names.append(tname)
-                yield {"type": "tool", "name": tname}
+        elif ev_type in ("tool_start", "tool_update", "tool_done"):
+            yield ev
+            if ev_type == "tool_start":
+                fallback_tool_logs.append(
+                    {"name": str(ev.get("name") or ""), "summary": str(ev.get("args") or ""), "raw": ""}
+                )
         elif ev_type == "delta":
             content_parts.append(ev.get("content", ""))
             yield {"type": "delta", "content": ev.get("content", "")}
@@ -314,12 +331,16 @@ async def run_turn_stream(
                     6,
                 )
 
-    tool_logs: list[dict[str, str]] = []
-    final_tools = (done_ev.get("tools") if done_ev else None) or tool_names
-    for tname in final_tools:
-        tool_logs.append({"name": str(tname), "summary": "", "raw": ""})
+    tool_logs: list[dict[str, Any]] = []
+    final_tool_logs = (done_ev.get("tool_logs") if done_ev else None)
+    if isinstance(final_tool_logs, list) and final_tool_logs:
+        tool_logs.extend(final_tool_logs)
+    elif fallback_tool_logs:
+        tool_logs.extend(fallback_tool_logs)
     if thinking_text:
         tool_logs.append({"name": "thinking", "summary": thinking_text[:220], "raw": thinking_text[:8000]})
+
+    new_response_id = str((done_ev or {}).get("response_id") or prev_response_id).strip()
 
     route_label = f"Hermes → {short_model}" + (f" · {cached_pct}% cached" if cached_pct > 0 else "")
     msg_id = str(uuid.uuid4())
@@ -356,8 +377,8 @@ async def run_turn_stream(
             ),
         )
         conn.execute(
-            "UPDATE tasks SET total_cost_usd = total_cost_usd + ?, route_label = ?, updated_at = ? WHERE id = ?",
-            (turn_cost, route_label, now_done, task_id),
+            "UPDATE tasks SET total_cost_usd = total_cost_usd + ?, route_label = ?, hermes_response_id = ?, updated_at = ? WHERE id = ?",
+            (turn_cost, route_label, new_response_id, now_done, task_id),
         )
 
     if turn_cost <= 0.0 and usage_snapshot is not None:
