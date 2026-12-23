@@ -143,5 +143,78 @@ html, body, #root {
   background: linear-gradient(180deg, rgba(245, 158, 11, 0.05) 0%, rgba(18, 21, 29, 0.95) 55%);
 }
 
+/* Hermes digital LED visor avatar animations */
+@keyframes avatar-blink {
+  0%, 44%, 48%, 92%, 96%, 100% { transform: scaleY(1); }
+  46%, 94% { transform: scaleY(0.1); }
+}
+
+@keyframes avatar-scan {
+  0%, 100% { transform: translateX(-3px); }
+  50% { transform: translateX(3px); }
+}
+
+@keyframes avatar-wave-1 {
+  0%, 100% { transform: scaleY(0.45); }
+  50% { transform: scaleY(1); }
+}
+
+@keyframes avatar-wave-2 {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(0.4); }
+}
+
+@keyframes avatar-wave-3 {
+  0%, 100% { transform: scaleY(0.6); }
+  50% { transform: scaleY(1); }
+}
+
+@keyframes avatar-orbit {
+  0% { stroke-dashoffset: 0; }
+  100% { stroke-dashoffset: -176; }
+}
+
+@keyframes avatar-breathe {
+  0%, 100% { box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.24), 0 6px 18px -6px rgba(245, 158, 11, 0.22); }
+  50% { box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.42), 0 6px 22px -4px rgba(245, 158, 11, 0.34); }
+}
+
+.avatar-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: avatar-blink 5.2s ease-in-out infinite;
+}
+
+.avatar-scan {
+  animation: avatar-scan 1.7s ease-in-out infinite;
+}
+
+.avatar-wave-1 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: avatar-wave-1 0.65s ease-in-out infinite;
+}
+
+.avatar-wave-2 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: avatar-wave-2 0.55s ease-in-out infinite;
+}
+
+.avatar-wave-3 {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: avatar-wave-3 0.72s ease-in-out infinite;
+}
+
+.avatar-orbit {
+  animation: avatar-orbit 1.8s linear infinite;
+}
+
+.avatar-breathe {
+  animation: avatar-breathe 3.8s ease-in-out infinite;
+}
+
+
 
 
