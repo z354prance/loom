@@ -97,8 +97,8 @@ html, body, #root {
 }
 
 @keyframes mascot-tilt {
-  0%, 100% { transform: rotate(-6deg); }
-  50% { transform: rotate(6deg); }
+  0%, 100% { transform: rotate(-3.5deg); }
+  50% { transform: rotate(3.5deg); }
 }
 
 .mascot-float {
@@ -111,7 +111,7 @@ html, body, #root {
 }
 
 .mascot-tilt {
-  animation: mascot-tilt 1.4s ease-in-out infinite;
+  animation: mascot-tilt 1.8s ease-in-out infinite;
 }
 
 .mascot-pulse {
