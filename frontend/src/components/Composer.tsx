@@ -3,16 +3,13 @@ import { api } from "../api";
 import type { Attachment, Snippet } from "../types";
 
 interface Props {
-  selectedModel: string;
-  availableModels: string[];
   sending: boolean;
-  onModelChange: (model: string) => void;
   onSend: (prompt: string, attachments: Attachment[]) => void;
   onStop: () => void;
   onUpload: (file: File) => Promise<Attachment | null>;
 }
 
-export function Composer({ selectedModel, availableModels, sending, onModelChange, onSend, onStop, onUpload }: Props) {
+export function Composer({ sending, onSend, onStop, onUpload }: Props) {
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -181,20 +178,8 @@ export function Composer({ selectedModel, availableModels, sending, onModelChang
         />
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
-          <div className="flex items-center gap-2 min-w-0">
-            <select
-              value={selectedModel}
-              onChange={(e) => onModelChange(e.target.value)}
-              title="Hermes model override"
-              className="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] text-xs font-mono text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)] max-w-[240px]"
-            >
-              <option value="">Hermes Default</option>
-              {availableModels.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
+          <div className="flex items-center gap-2 min-w-0 font-mono text-[11px] text-[var(--muted-foreground)]">
+            <span className="truncate">Type / for snippets · Ctrl+V to paste images</span>
           </div>
 
           <div className="flex items-center gap-2 shrink-0 ml-auto">

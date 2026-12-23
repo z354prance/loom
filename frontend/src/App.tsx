@@ -26,7 +26,6 @@ export default function App() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [selectedModel, setSelectedModel] = useState<string>("");
   const [sending, setSending] = useState(false);
   const [streamingText, setStreamingText] = useState("");
   const [streamingThinking, setStreamingThinking] = useState("");
@@ -190,7 +189,7 @@ export default function App() {
     thinkingBufRef.current = "";
     setStreamingText("");
     setStreamingThinking("");
-    setStreamingModel(selectedModel || status?.hermes.default_model || "Hermes");
+    setStreamingModel(status?.hermes.default_model || "Hermes");
     setStreamingStatus("Connecting to Hermes...");
 
     const scheduleFlush = () => {
@@ -222,7 +221,7 @@ export default function App() {
       await api.streamMessage(
         activeTaskId,
         prompt,
-        selectedModel,
+        "",
         attachments,
         (ev) => {
           if (ev.type === "status") {
@@ -405,10 +404,7 @@ export default function App() {
           )}
 
           <Composer
-            selectedModel={selectedModel}
-            availableModels={status?.hermes.models || []}
             sending={sending}
-            onModelChange={setSelectedModel}
             onSend={handleSend}
             onStop={() => abortRef.current?.abort()}
             onUpload={async (file) => {
