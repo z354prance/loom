@@ -215,6 +215,20 @@ html, body, #root {
   animation: avatar-breathe 3.8s ease-in-out infinite;
 }
 
+@keyframes core-pulse {
+  0%, 100% { filter: brightness(1) saturate(1); }
+  50% { filter: brightness(1.22) saturate(1.18); }
+}
+
+.core-thinking {
+  animation: core-pulse 1.6s ease-in-out infinite;
+}
+
+.core-streaming {
+  animation: core-pulse 0.85s ease-in-out infinite;
+}
+
+
 
 
 
