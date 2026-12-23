@@ -20,13 +20,13 @@ export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
   const wingLClass =
     mood === "streaming"
       ? "hermes-wing-l-fast"
-      : mood === "idle" && hovered
+      : mood === "thinking" || (mood === "idle" && hovered)
         ? "hermes-wing-l-soft"
         : "";
   const wingRClass =
     mood === "streaming"
       ? "hermes-wing-r-fast"
-      : mood === "idle" && hovered
+      : mood === "thinking" || (mood === "idle" && hovered)
         ? "hermes-wing-r-soft"
         : "";
 
@@ -36,7 +36,7 @@ export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
         active
           ? "shadow-[0_0_16px_rgba(245,158,11,0.28)]"
           : "shadow-[0_2px_10px_rgba(245,158,11,0.14)]"
-      } ${mood === "thinking" ? "mascot-tilt" : mood === "streaming" ? "mascot-pulse" : ""}`;
+      } ${mood === "thinking" ? "avatar-breathe" : mood === "streaming" ? "mascot-pulse" : ""}`;
 
   return (
     <span
@@ -134,11 +134,11 @@ export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
 
         {/* Eyes */}
         {mood === "thinking" ? (
-          <g className="hermes-eye-look">
-            <circle cx="41" cy="48.5" r="3.2" fill="#FDE047" />
-            <circle cx="55" cy="48.5" r="3.2" fill="#FDE047" />
-            <circle cx="42.1" cy="47.1" r="1.15" fill="#FFFFFF" />
-            <circle cx="55.6" cy="47.6" r="0.95" fill="#FFFFFF" />
+          <g className="mascot-blink">
+            <ellipse cx="41" cy="48.5" rx="3.1" ry="3.8" fill="#FCD34D" />
+            <ellipse cx="55" cy="48.5" rx="3.1" ry="3.8" fill="#FCD34D" />
+            <circle cx="42.1" cy="47" r="1.1" fill="#FFFFFF" />
+            <circle cx="56.1" cy="47" r="1.1" fill="#FFFFFF" />
           </g>
         ) : isHappy ? (
           <g>
@@ -166,13 +166,11 @@ export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
 
         {/* Expressive mouth */}
         {mood === "thinking" ? (
-          <circle
-            cx="48"
-            cy="64"
-            r="2.2"
+          <path
+            d="M45 64C46.8 64.9 49.2 64.9 51 64"
             stroke="#FCD34D"
-            strokeWidth="1.8"
-            fill="none"
+            strokeWidth="2.1"
+            strokeLinecap="round"
           />
         ) : mood === "streaming" ? (
           <g className="hermes-talk">
