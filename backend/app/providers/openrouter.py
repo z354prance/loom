@@ -35,9 +35,9 @@ async def fetch_credits() -> dict[str, Any]:
             remaining = max(0.0, total_credits - total_usage)
             return {
                 "configured": True,
-                "remaining_usd": round(remaining, 4),
-                "total_credits": round(total_credits, 4),
-                "total_usage": round(total_usage, 4),
+                "remaining_usd": round(remaining, 6),
+                "total_credits": round(total_credits, 6),
+                "total_usage": round(total_usage, 6),
             }
     except Exception as exc:
         return {"configured": True, "remaining_usd": None, "error": str(exc)}

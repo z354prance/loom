@@ -243,6 +243,10 @@ export default function App() {
         controller.signal
       );
       await Promise.all([loadTaskDetail(activeTaskId), refreshStatus()]);
+      window.setTimeout(() => {
+        loadTaskDetail(activeTaskId).catch(() => {});
+        refreshStatus();
+      }, 4500);
     } catch (err: any) {
       if (err?.name === "AbortError") {
         showToast("Generation stopped");

@@ -1,5 +1,6 @@
 """Thin Hermes Agent turn proxy: streams :8642/v1 and records spend in SQLite."""
 
+import asyncio
 import base64
 import json
 import uuid
@@ -10,7 +11,7 @@ from typing import Any
 
 from pypdf import PdfReader
 
-from ..db import get_db
+from ..db import get_all_settings, get_db
 from ..providers import hermes, openrouter
 
 MAX_HISTORY_MESSAGES = 40
@@ -125,7 +126,8 @@ def _record_ledger(
     cached_tokens: int,
     completion_tokens: int,
     cost_usd: float,
-) -> None:
+) -> str:
+    ledger_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc).isoformat()
     with get_db() as conn:
         conn.execute(
@@ -136,7 +138,7 @@ def _record_ledger(
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                str(uuid.uuid4()),
+                ledger_id,
                 user_id,
                 task_id,
                 generation_id,
@@ -148,6 +150,41 @@ def _record_ledger(
                 now,
             ),
         )
+    return ledger_id
+
+
+async def _reconcile_openrouter_cost(
+    task_id: str,
+    msg_id: str,
+    ledger_id: str,
+    usage_before: float,
+) -> None:
+    """Re-check OpenRouter /credits after a short delay so settled spend replaces $0.0000."""
+    for delay in (3.0, 4.0):
+        await asyncio.sleep(delay)
+        try:
+            credits_after = await openrouter.fetch_credits()
+            total_after = credits_after.get("total_usage")
+            if not isinstance(total_after, (int, float)):
+                continue
+            delta = round(float(total_after) - usage_before, 6)
+            if delta > 0.0:
+                with get_db() as conn:
+                    conn.execute(
+                        "UPDATE cost_ledger SET cost_usd = ? WHERE id = ?",
+                        (delta, ledger_id),
+                    )
+                    conn.execute(
+                        "UPDATE messages SET cost_usd = ? WHERE id = ?",
+                        (delta, msg_id),
+                    )
+                    conn.execute(
+                        "UPDATE tasks SET total_cost_usd = total_cost_usd + ? WHERE id = ?",
+                        (delta, task_id),
+                    )
+                return
+        except Exception:
+            continue
 
 
 async def run_turn_stream(
@@ -237,6 +274,13 @@ async def run_turn_stream(
 
     if turn_cost <= 0.0:
         turn_cost = round(_estimate_cost_from_catalog(actual_model, prompt_tokens, completion_tokens), 6)
+        if turn_cost <= 0.0 and actual_model == "hermes-agent":
+            configured_default = str(get_all_settings().get("hermes_default_model") or "").strip()
+            if configured_default:
+                turn_cost = round(
+                    _estimate_cost_from_catalog(configured_default, prompt_tokens, completion_tokens),
+                    6,
+                )
 
     tool_logs: list[dict[str, str]] = []
     if thinking_text:
@@ -246,7 +290,7 @@ async def run_turn_stream(
     msg_id = str(uuid.uuid4())
     now_done = datetime.now(timezone.utc).isoformat()
 
-    _record_ledger(
+    ledger_id = _record_ledger(
         user["id"],
         task_id,
         gen_id,
@@ -279,6 +323,11 @@ async def run_turn_stream(
         conn.execute(
             "UPDATE tasks SET total_cost_usd = total_cost_usd + ?, route_label = ?, updated_at = ? WHERE id = ?",
             (turn_cost, route_label, now_done, task_id),
+        )
+
+    if turn_cost <= 0.0 and usage_before is not None:
+        asyncio.create_task(
+            _reconcile_openrouter_cost(task_id, msg_id, ledger_id, usage_before)
         )
 
     yield {"type": "done", "message_id": msg_id, "route": route_label, "cost_usd": turn_cost}
