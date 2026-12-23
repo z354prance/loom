@@ -100,7 +100,7 @@ export function Composer({ sending, onSend, onStop, onUpload }: Props) {
             handleFiles(e.dataTransfer.files);
           }
         }}
-        className={`max-w-3xl mx-auto rounded-2xl border bg-[var(--card)] p-3 space-y-2.5 bevel-panel composer-focus transition-all relative ${
+        className={`max-w-3xl mx-auto rounded-xl border bg-[var(--card)] p-3 space-y-2.5 bevel-panel composer-focus transition-all relative ${
           dragging ? "border-[var(--primary)] ring-1 ring-[var(--primary)]" : "border-[var(--border)]"
         }`}
       >

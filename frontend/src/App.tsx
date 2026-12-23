@@ -347,27 +347,27 @@ export default function App() {
         />
 
         <main className="flex-1 flex flex-col min-w-0 relative">
-          <div className="shrink-0 px-5 py-2 border-b border-[var(--border)] flex items-center justify-between gap-3">
+          <div className="shrink-0 h-10 px-5 border-b border-[var(--border)] bg-[var(--background)]/80 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 min-w-0">
-              <h1 className="text-sm font-semibold truncate">{activeTask?.title || "Loom"}</h1>
+              <h1 className="text-xs font-semibold tracking-tight truncate">{activeTask?.title || "Loom"}</h1>
               {activeTask?.preview_url && (
                 <button
                   onClick={() => setCanvasOpen(true)}
-                  className="px-2 py-0.5 rounded-full border border-[var(--success)]/40 bg-[var(--success)]/10 text-[var(--success)] text-[11px] font-mono shrink-0"
+                  className="px-2 py-0.5 rounded-md border border-[var(--success)]/35 bg-[var(--success)]/10 text-[var(--success)] text-[10px] font-mono uppercase tracking-wider shrink-0"
                 >
                   Live Preview
                 </button>
               )}
             </div>
-            <div className="flex items-center gap-3 shrink-0">
-              <span className="text-xs font-mono text-[var(--muted-foreground)] truncate hidden sm:block">
+            <div className="flex items-center gap-2.5 shrink-0">
+              <span className="text-[11px] font-mono text-[var(--muted-foreground)] truncate hidden sm:block">
                 {activeTask?.route_label || "Hermes · Ready"}
               </span>
               {messages.length > 0 && (
                 <button
                   onClick={exportMarkdown}
                   title="Export chat as Markdown"
-                  className="px-2 py-0.5 rounded border border-[var(--border)] hover:bg-[var(--secondary)] text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  className="px-2 py-0.5 rounded-lg border border-[var(--border)] hover:border-[var(--primary)]/45 text-[11px] font-mono text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
                 >
                   Export .md
                 </button>

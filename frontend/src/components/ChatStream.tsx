@@ -87,8 +87,8 @@ export function ChatStream({
           <div className="p-5 rounded-2xl border hermes-welcome bevel-panel flex flex-col sm:flex-row items-center gap-5">
             <HermesMascot size="lg" mood="idle" />
             <div className="space-y-2 text-center sm:text-left min-w-0">
-              <div className="font-mono text-xs uppercase tracking-widest text-amber-400">
-                Hermes Agent · Loom Shell
+              <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--primary)]">
+                Hermes Agent // Loom Cockpit
               </div>
               <h2 className="text-lg font-semibold tracking-tight">Ready when you are.</h2>
               <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
@@ -106,10 +106,13 @@ export function ChatStream({
               <button
                 key={s.title}
                 onClick={() => onStarterPrompt(s.prompt)}
-                className="text-left p-3.5 rounded-xl border border-[var(--border)] bg-[var(--card)] hover:border-amber-500/50 transition-colors space-y-1 bevel-panel"
+                className="group text-left p-3.5 rounded-xl border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]/50 transition-colors space-y-1 bevel-panel"
               >
-                <div className="text-xs font-semibold">{s.title}</div>
-                <div className="text-xs text-[var(--muted-foreground)]">{s.sub}</div>
+                <div className="text-xs font-semibold flex items-center justify-between gap-2">
+                  <span>{s.title}</span>
+                  <span className="font-mono text-[var(--primary)] opacity-0 group-hover:opacity-100 transition-opacity">❯</span>
+                </div>
+                <div className="text-[11px] font-mono text-[var(--muted-foreground)]">{s.sub}</div>
               </button>
             ))}
           </div>
@@ -149,7 +152,7 @@ export function ChatStream({
               <HermesMascot size="md" mood="idle" />
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <span className="font-semibold font-mono text-[var(--foreground)]">{msg.model_used || "Hermes"}</span>
-                <span className={`px-2 py-0.5 rounded-full font-mono text-[11px] border ${isFree ? "border-[var(--success)]/30 bg-[var(--success)]/10 text-[var(--success)]" : "border-[var(--border)] bg-[var(--secondary)] text-[var(--muted-foreground)]"}`}>
+                <span className={`px-2 py-0.5 rounded-md font-mono text-[11px] border ${isFree ? "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]" : "border-[var(--primary)]/30 bg-[var(--primary)]/10 text-[var(--primary)]"}`}>
                   ${msg.cost_usd.toFixed(4)}{msg.cached_pct > 0 ? ` · ${msg.cached_pct}% cached` : ""}
                 </span>
               </div>
