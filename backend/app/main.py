@@ -1,24 +1,24 @@
-"""Loom FastAPI application entrypoint: API routes, media serving, /preview proxy, and SPA static files."""
+"""Thin-Loom FastAPI entrypoint: auth, Hermes proxy API, media serving, /preview proxy, and SPA static files."""
 
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 import httpx
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import auth
 from .config import MEDIA_DIR, STATIC_DIR, ensure_directories
-from .db import get_all_settings, init_db
+from .db import get_all_settings, get_db, init_db
 from .providers import openrouter
-from .routes import auth_routes, chat_routes, memory_routes, system_routes
+from .routes import auth_routes, chat_routes, system_routes
 from .services import scheduler
-from .tools.media import ACTIVE_PREVIEW_PORTS
 
 
 async def _nightly_catalog_loop() -> None:
-    """Silently sync OpenRouter model catalog on startup if stale (>24h) and every 24h."""
+    """Silently sync OpenRouter model pricing catalog on startup if stale (>24h) and every 24h."""
     while True:
         try:
             settings = get_all_settings()
@@ -50,37 +50,72 @@ async def lifespan(app: FastAPI):
         sched_task.cancel()
 
 
-app = FastAPI(title="Loom", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="Loom", version="2.0.0-thin", lifespan=lifespan)
 
 app.include_router(auth_routes.router)
 app.include_router(chat_routes.router)
-app.include_router(memory_routes.router)
 app.include_router(system_routes.router)
 
 
 @app.get("/api/media/{filename}")
-def serve_media(filename: str):
+def serve_media(filename: str, user: dict = Depends(auth.get_current_user)):
     target = (MEDIA_DIR / filename).resolve()
     if target.parent != MEDIA_DIR.resolve() or not target.exists():
         return JSONResponse({"detail": "Not found"}, status_code=404)
     return FileResponse(str(target))
 
 
-@app.api_route("/preview/{task_id}/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
-async def preview_proxy(task_id: str, path: str, request: Request):
-    """Internal proxy for live dev servers started inside task workspaces."""
-    port = ACTIVE_PREVIEW_PORTS.get(task_id)
-    if not port:
+async def _proxy_task_preview(task_id: str, path: str, request: Request, user: dict) -> Response:
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT preview_url FROM tasks WHERE id = ? AND user_id = ?",
+            (task_id, user["id"]),
+        ).fetchone()
+    if not row or not (row["preview_url"] or "").strip():
         return JSONResponse({"detail": "No active preview server for this task"}, status_code=404)
-    target_url = f"http://127.0.0.1:{port}/{path}"
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        resp = await client.request(
-            method=request.method,
-            url=target_url,
-            params=request.query_params,
-            content=await request.body(),
-        )
-    return Response(content=resp.content, status_code=resp.status_code, media_type=resp.headers.get("content-type"))
+
+    upstream = row["preview_url"].strip().rstrip("/")
+    if not (upstream.startswith("http://") or upstream.startswith("https://")):
+        return JSONResponse({"detail": "Invalid preview upstream URL"}, status_code=400)
+
+    clean_path = path.lstrip("/")
+    target_url = f"{upstream}/{clean_path}" if clean_path else f"{upstream}/"
+
+    safe_headers = {
+        k: v
+        for k, v in request.headers.items()
+        if k.lower() not in {"host", "cookie", "content-length"}
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+            resp = await client.request(
+                method=request.method,
+                url=target_url,
+                params=request.query_params,
+                headers=safe_headers,
+                content=await request.body(),
+            )
+    except Exception as exc:
+        return JSONResponse({"detail": f"Preview upstream unreachable: {exc}"}, status_code=502)
+
+    return Response(
+        content=resp.content,
+        status_code=resp.status_code,
+        media_type=resp.headers.get("content-type"),
+    )
+
+
+@app.api_route("/preview/{task_id}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+async def preview_proxy_root(task_id: str, request: Request, user: dict = Depends(auth.get_current_user)):
+    """Authenticated proxy for live dev server root configured on a task."""
+    return await _proxy_task_preview(task_id, "", request, user)
+
+
+@app.api_route("/preview/{task_id}/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+async def preview_proxy(task_id: str, path: str, request: Request, user: dict = Depends(auth.get_current_user)):
+    """Authenticated proxy for live dev servers configured on a task."""
+    return await _proxy_task_preview(task_id, path, request, user)
 
 
 if STATIC_DIR.exists():

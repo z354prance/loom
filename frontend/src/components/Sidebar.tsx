@@ -6,7 +6,8 @@ interface Props {
   tasks: Task[];
   projects: Project[];
   activeTaskId: string | null;
-  memoryCount: number;
+  hindsightUrl: string;
+  obsidianUrl: string;
   onSelectTask: (id: string) => void;
   onNewTask: (projectId?: string | null) => void;
   onRenameTask: (id: string, title: string) => void;
@@ -15,8 +16,6 @@ interface Props {
   onDeleteTask: (id: string) => void;
   onCreateProject: (name: string, repoUrl: string) => Promise<void>;
   onDeleteProject: (id: string) => void;
-  onOpenProjectMemory: (project: Project) => void;
-  onOpenXray: () => void;
 }
 
 export function Sidebar({
@@ -24,7 +23,8 @@ export function Sidebar({
   tasks,
   projects,
   activeTaskId,
-  memoryCount,
+  hindsightUrl,
+  obsidianUrl,
   onSelectTask,
   onNewTask,
   onRenameTask,
@@ -32,9 +32,7 @@ export function Sidebar({
   onArchiveTask,
   onDeleteTask,
   onCreateProject,
-  onDeleteProject,
-  onOpenProjectMemory,
-  onOpenXray
+  onDeleteProject
 }: Props) {
   const [addingProj, setAddingProj] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
@@ -130,7 +128,7 @@ export function Sidebar({
       >
         {active && <span className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-r bg-[var(--primary)]" />}
         <span className="flex items-center gap-2 min-w-0">
-          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${task.total_cost_usd === 0 ? "bg-[var(--success)]" : "bg-[var(--primary)]"}`} />
+          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${task.preview_url ? "bg-[var(--success)]" : "bg-[var(--primary)]"}`} />
           <span className={`truncate text-[var(--foreground)] ${isArchived ? "opacity-70" : ""}`}>{task.title}</span>
         </span>
 
@@ -218,11 +216,11 @@ export function Sidebar({
 
       <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-5">
         <div>
-          <div className="px-2 pb-1 text-xs font-medium text-[var(--muted-foreground)]">Quick Tasks</div>
+          <div className="px-2 pb-1 text-xs font-medium text-[var(--muted-foreground)]">Chats</div>
           <div className="space-y-0.5">
             {quickTasks.map((task) => renderTaskRow(task, false))}
             {quickTasks.length === 0 && (
-              <div className="px-2 py-1 text-xs text-[var(--muted-foreground)]">No standalone tasks</div>
+              <div className="px-2 py-1 text-xs text-[var(--muted-foreground)]">No standalone chats</div>
             )}
           </div>
         </div>
@@ -291,12 +289,6 @@ export function Sidebar({
                         {isCollapsed ? "▸" : "▾"}
                       </span>
                       <span className="truncate font-medium text-[var(--foreground)]">{p.name}</span>
-                      {p.shared_memory && (
-                        <span
-                          title="Shared project brief active"
-                          className="w-1.5 h-1.5 rounded-full bg-[var(--chart-2)] shrink-0"
-                        />
-                      )}
                     </span>
                     <div className="flex items-center gap-0.5 shrink-0">
                       <span className="group-hover:hidden px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono text-xs text-[var(--muted-foreground)]">
@@ -313,18 +305,6 @@ export function Sidebar({
                           className="p-1 rounded hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] font-mono"
                         >
                           +
-                        </button>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenProjectMemory(p);
-                          }}
-                          title="Project shared memory"
-                          className="p-1 rounded hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                        >
-                          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                          </svg>
                         </button>
                         <button
                           onClick={(e) => {
@@ -362,19 +342,25 @@ export function Sidebar({
         </div>
       </div>
 
-      <div className="p-2.5 border-t border-[var(--border)]">
-        <button
-          onClick={onOpenXray}
-          className="w-full px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] flex items-center justify-between text-xs transition-colors"
+      <div className="p-2.5 border-t border-[var(--border)] grid grid-cols-2 gap-1.5">
+        <a
+          href={hindsightUrl || "http://10.0.0.92:9999"}
+          target="_blank"
+          rel="noreferrer"
+          className="px-2 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] flex items-center justify-center gap-1.5 text-xs font-medium transition-colors"
         >
-          <span className="flex items-center gap-2 font-medium">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--chart-2)]" />
-            Memory Bank
-          </span>
-          <span className="px-1.5 py-0.5 rounded bg-[var(--primary)]/15 text-[var(--primary)] font-mono text-xs font-medium">
-            {memoryCount}
-          </span>
-        </button>
+          <span className="w-1.5 h-1.5 rounded-full bg-[var(--chart-2)]" />
+          Hindsight
+        </a>
+        <a
+          href={obsidianUrl || "http://10.0.0.91:3000"}
+          target="_blank"
+          rel="noreferrer"
+          className="px-2 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] flex items-center justify-center gap-1.5 text-xs font-medium transition-colors"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-[var(--chart-3)]" />
+          Obsidian
+        </a>
       </div>
     </aside>
   );

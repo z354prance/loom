@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import type { Task } from "../types";
 
 interface Props {
   open: boolean;
   taskId: string | null;
   canvasJson: string;
+  previewUrl: string;
+  onPreviewChanged: (updatedTask: Task) => void;
   onClose: () => void;
   onToast: (msg: string) => void;
 }
@@ -18,12 +21,16 @@ interface GitSummary {
   diff: string;
 }
 
-export function CanvasPane({ open, taskId, canvasJson, onClose, onToast }: Props) {
+export function CanvasPane({ open, taskId, canvasJson, previewUrl, onPreviewChanged, onClose, onToast }: Props) {
   const [tab, setTab] = useState<"preview" | "files" | "git">("preview");
   const [fullscreen, setFullscreen] = useState(false);
   const [files, setFiles] = useState<{ path: string; size: number }[]>([]);
   const [selectedFile, setSelectedFile] = useState<{ path: string; content: string } | null>(null);
   const [loadingFiles, setLoadingFiles] = useState(false);
+
+  const [previewInput, setPreviewInput] = useState("");
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [iframeKey, setIframeKey] = useState(0);
 
   const [git, setGit] = useState<GitSummary | null>(null);
   const [loadingGit, setLoadingGit] = useState(false);
@@ -34,7 +41,8 @@ export function CanvasPane({ open, taskId, canvasJson, onClose, onToast }: Props
   useEffect(() => {
     setSelectedFile(null);
     setGit(null);
-  }, [taskId]);
+    setPreviewInput(previewUrl || "");
+  }, [taskId, previewUrl]);
 
   useEffect(() => {
     if (!open || tab !== "files" || !taskId) return;
@@ -78,41 +86,51 @@ export function CanvasPane({ open, taskId, canvasJson, onClose, onToast }: Props
     }
   }
 
-  const previewTitle =
-    data.type === "code"
-      ? data.path || "Workspace Diff"
-      : data.type === "terminal"
-      ? `Terminal · ${data.command || ""}`
-      : data.type === "image"
-      ? "Generated Image"
-      : data.title || "Preview";
-
-  function downloadPreview() {
-    if (data.type === "image" && data.file) {
-      const a = document.createElement("a");
-      a.href = `/api/media/${data.file}`;
-      a.download = data.file;
-      a.click();
-      return;
+  async function connectPreview(e: React.FormEvent) {
+    e.preventDefault();
+    if (!taskId) return;
+    const raw = previewInput.trim();
+    if (!raw) return;
+    setPreviewBusy(true);
+    try {
+      const isPortOnly = /^\d+$/.test(raw);
+      const updated = await api.setTaskPreview(
+        taskId,
+        isPortOnly ? { port: Number(raw) } : { url: raw }
+      );
+      onPreviewChanged(updated);
+      setIframeKey((k) => k + 1);
+      onToast(`Preview connected → ${updated.preview_url}`);
+    } catch (err: any) {
+      onToast(err.message || "Failed to connect preview");
+    } finally {
+      setPreviewBusy(false);
     }
-    const content = data.content || data.diff || data.output || "";
-    if (!content) return;
-    const ext = data.type === "html" ? "html" : data.type === "mermaid" ? "mmd" : "txt";
-    const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `loom-canvas.${ext}`;
-    a.click();
-    URL.revokeObjectURL(url);
   }
+
+  async function clearPreview() {
+    if (!taskId) return;
+    setPreviewBusy(true);
+    try {
+      const updated = await api.clearTaskPreview(taskId);
+      setPreviewInput("");
+      onPreviewChanged(updated);
+      onToast("Preview cleared");
+    } catch (err: any) {
+      onToast(err.message || "Failed to clear preview");
+    } finally {
+      setPreviewBusy(false);
+    }
+  }
+
+  const hasLivePreview = Boolean(previewUrl && taskId);
 
   return (
     <aside
       className={
         fullscreen
           ? "fixed inset-3 z-50 flex flex-col min-h-0"
-          : "w-full md:w-[430px] lg:w-[470px] shrink-0 p-2.5 md:pl-0 flex flex-col min-h-0 z-10 md:relative absolute inset-y-0 right-0"
+          : "w-full md:w-[440px] lg:w-[500px] shrink-0 p-2.5 md:pl-0 flex flex-col min-h-0 z-10 md:relative absolute inset-y-0 right-0"
       }
     >
       <div className="flex-1 rounded-xl border border-[var(--border)] bg-[var(--card)] bevel-panel flex flex-col min-h-0 overflow-hidden shadow-2xl">
@@ -124,7 +142,7 @@ export function CanvasPane({ open, taskId, canvasJson, onClose, onToast }: Props
                 tab === "preview" ? "bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
               }`}
             >
-              {previewTitle}
+              {hasLivePreview ? "Live Preview" : "Preview"}
             </button>
             <button
               onClick={() => setTab("files")}
@@ -144,20 +162,9 @@ export function CanvasPane({ open, taskId, canvasJson, onClose, onToast }: Props
             </button>
           </div>
           <div className="flex items-center gap-1 shrink-0">
-            {tab === "preview" && data.type !== "none" && (
-              <button
-                onClick={downloadPreview}
-                title="Download preview"
-                className="p-1.5 rounded-md hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3" />
-                </svg>
-              </button>
-            )}
             <button
               onClick={() => setFullscreen((v) => !v)}
-              title={fullscreen ? "Exit fullscreen" : "Fullscreen Canvas"}
+              title={fullscreen ? "Exit fullscreen" : "Fullscreen Preview"}
               className="p-1.5 rounded-md hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
@@ -172,8 +179,94 @@ export function CanvasPane({ open, taskId, canvasJson, onClose, onToast }: Props
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-3 text-xs">
-          {tab === "files" ? (
+        <div className="flex-1 overflow-y-auto p-3 text-xs flex flex-col min-h-0">
+          {tab === "preview" && (
+            <div className="flex-1 flex flex-col gap-2.5 min-h-0">
+              <form onSubmit={connectPreview} className="shrink-0 flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={previewInput}
+                  onChange={(e) => setPreviewInput(e.target.value)}
+                  placeholder="Port (e.g. 5173) or http://10.0.0.90:5173"
+                  className="flex-1 px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-mono focus:outline-none focus:border-[var(--primary)]"
+                />
+                <button
+                  type="submit"
+                  disabled={previewBusy || !previewInput.trim()}
+                  className="px-2.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold disabled:opacity-40 shrink-0"
+                >
+                  Connect
+                </button>
+                {hasLivePreview && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setIframeKey((k) => k + 1)}
+                      title="Reload preview"
+                      className="px-2 py-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--secondary)] shrink-0"
+                    >
+                      ↻
+                    </button>
+                    <a
+                      href={`/preview/${taskId}/`}
+                      target="_blank"
+                      rel="noreferrer"
+                      title="Open preview in new tab"
+                      className="px-2 py-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--secondary)] shrink-0"
+                    >
+                      ↗
+                    </a>
+                    <button
+                      type="button"
+                      onClick={clearPreview}
+                      title="Clear preview"
+                      className="px-2 py-1.5 rounded-lg border border-[var(--border)] hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--error)] shrink-0"
+                    >
+                      ×
+                    </button>
+                  </>
+                )}
+              </form>
+
+              {hasLivePreview ? (
+                <div className="flex-1 flex flex-col gap-1.5 min-h-[400px]">
+                  <div className="text-[11px] font-mono text-[var(--muted-foreground)] truncate">
+                    Proxying /preview/{taskId}/ → {previewUrl}
+                  </div>
+                  <iframe
+                    key={iframeKey}
+                    src={`/preview/${taskId}/`}
+                    title="Live App Preview"
+                    className="flex-1 w-full min-h-[420px] rounded-lg border border-[var(--border)] bg-white"
+                  />
+                </div>
+              ) : data.type === "image" && data.file ? (
+                <div className="space-y-2.5">
+                  <img src={`/api/media/${data.file}`} alt={data.prompt || "Generated"} className="w-full rounded-lg border border-[var(--border)]" />
+                  {data.prompt && <p className="text-[var(--muted-foreground)]">{data.prompt}</p>}
+                </div>
+              ) : data.type === "code" ? (
+                <pre className="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] font-mono text-xs overflow-x-auto leading-relaxed">
+                  {data.diff || "File updated in workspace."}
+                </pre>
+              ) : data.type === "terminal" ? (
+                <div className="rounded-lg border border-[var(--border)] bg-[var(--background)] p-3 font-mono space-y-1.5">
+                  <div className="text-[var(--muted-foreground)]">$ {data.command}</div>
+                  <pre className="overflow-x-auto leading-relaxed whitespace-pre-wrap">{data.output}</pre>
+                </div>
+              ) : data.type === "html" ? (
+                <iframe title={data.title || "Preview"} srcDoc={data.content || ""} sandbox="allow-scripts" className="w-full flex-1 min-h-[360px] rounded-lg border border-[var(--border)] bg-white" />
+              ) : data.content ? (
+                <pre className="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] font-mono overflow-x-auto whitespace-pre-wrap">{data.content}</pre>
+              ) : (
+                <div className="flex-1 flex items-center justify-center text-center text-[var(--muted-foreground)] p-6 leading-relaxed">
+                  Enter a dev-server port (like 5173 or 3000) or full URL above to load a live authenticated /preview/{taskId}/ view next to your chat.
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === "files" && (
             selectedFile ? (
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
@@ -201,7 +294,7 @@ export function CanvasPane({ open, taskId, canvasJson, onClose, onToast }: Props
             ) : loadingFiles ? (
               <div className="py-8 text-center text-[var(--muted-foreground)]">Loading workspace files...</div>
             ) : files.length === 0 ? (
-              <div className="h-full flex items-center justify-center text-center text-[var(--muted-foreground)] p-6">
+              <div className="flex-1 flex items-center justify-center text-center text-[var(--muted-foreground)] p-6">
                 No files in this task workspace yet.
               </div>
             ) : (
@@ -218,11 +311,13 @@ export function CanvasPane({ open, taskId, canvasJson, onClose, onToast }: Props
                 ))}
               </div>
             )
-          ) : tab === "git" ? (
+          )}
+
+          {tab === "git" && (
             loadingGit && !git ? (
               <div className="py-8 text-center text-[var(--muted-foreground)]">Loading git status...</div>
             ) : !git || !git.is_repo ? (
-              <div className="h-full flex items-center justify-center text-center text-[var(--muted-foreground)] p-6 leading-relaxed">
+              <div className="flex-1 flex items-center justify-center text-center text-[var(--muted-foreground)] p-6 leading-relaxed">
                 This task is a scratchpad without a Git repository. Create a Project to enable Git branches, diffs, and commits.
               </div>
             ) : (
@@ -369,58 +464,6 @@ export function CanvasPane({ open, taskId, canvasJson, onClose, onToast }: Props
                 )}
               </div>
             )
-          ) : data.type === "image" && data.file ? (
-            <div className="space-y-2.5">
-              <img src={`/api/media/${data.file}`} alt={data.prompt || "Generated"} className="w-full rounded-lg border border-[var(--border)]" />
-              <div className="flex flex-wrap gap-1.5 text-[11px]">
-                {data.model && (
-                  <span className="px-2 py-0.5 rounded-full bg-[var(--background)] border border-[var(--border)] font-mono">
-                    {String(data.model).split("/").pop()}
-                  </span>
-                )}
-                {data.aspect_ratio && (
-                  <span className="px-2 py-0.5 rounded-full bg-[var(--background)] border border-[var(--border)] font-mono">
-                    {data.aspect_ratio}
-                  </span>
-                )}
-                {data.reason && (
-                  <span className="px-2 py-0.5 rounded-full bg-[var(--primary)]/10 text-[var(--primary)]">
-                    {data.reason}
-                  </span>
-                )}
-              </div>
-              {data.enhanced_prompt && data.enhanced_prompt !== data.prompt && (
-                <div className="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">
-                  <div className="font-semibold text-[var(--muted-foreground)]">M4 Enhanced Prompt</div>
-                  <p className="text-[11px] leading-relaxed">{data.enhanced_prompt}</p>
-                </div>
-              )}
-              {data.prompt && <p className="text-[var(--muted-foreground)]">{data.prompt}</p>}
-            </div>
-          ) : data.type === "code" ? (
-            <pre className="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] font-mono text-xs overflow-x-auto leading-relaxed">
-              {data.diff || "File updated in workspace."}
-            </pre>
-          ) : data.type === "terminal" ? (
-            <div className="rounded-lg border border-[var(--border)] bg-[var(--background)] p-3 font-mono space-y-1.5">
-              <div className="text-[var(--muted-foreground)]">$ {data.command}</div>
-              <pre className="overflow-x-auto leading-relaxed whitespace-pre-wrap">{data.output}</pre>
-            </div>
-          ) : data.type === "html" ? (
-            <iframe title={data.title || "Preview"} srcDoc={data.content || ""} sandbox="allow-scripts" className="w-full h-full min-h-[360px] rounded-lg border border-[var(--border)] bg-white" />
-          ) : data.type === "mermaid" || (data.content && String(data.content).trim().startsWith("```mermaid")) ? (
-            <iframe
-              title={data.title || "Mermaid"}
-              srcDoc={`<!doctype html><html><head><style>body{margin:0;padding:14px;background:#0d0f13;color:#e5e7eb;display:flex;justify-content:center}</style><script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';mermaid.initialize({startOnLoad:true,theme:'dark'});</script></head><body><pre class="mermaid">${String(data.content || "").replace(/```mermaid|```/g, "")}</pre></body></html>`}
-              sandbox="allow-scripts"
-              className="w-full h-full min-h-[360px] rounded-lg border border-[var(--border)] bg-[#0d0f13]"
-            />
-          ) : data.content ? (
-            <pre className="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] font-mono overflow-x-auto whitespace-pre-wrap">{data.content}</pre>
-          ) : (
-            <div className="h-full flex items-center justify-center text-center text-[var(--muted-foreground)] p-6 leading-relaxed">
-              Code diffs, terminal output, live previews, and generated images appear here automatically. Switch to Files anytime to browse the workspace.
-            </div>
           )}
         </div>
       </div>

@@ -1,39 +1,33 @@
 import { useEffect, useRef, useState } from "react";
-import type { Approval, Message, ToolLog } from "../types";
+import type { Message, ToolLog } from "../types";
 import { MarkdownContent } from "./MarkdownContent";
 
 interface Props {
   messages: Message[];
   sending: boolean;
   streamingText: string;
+  streamingThinking?: string;
   streamingModel: string;
   streamingStatus: string;
   onStarterPrompt: (prompt: string) => void;
-  onEscalate: (msgId: string) => void;
-  onUndo: (msgId: string) => void;
-  onFork: (msgId: string) => void;
-  onApproval: (msgId: string, approve: boolean) => void;
   onCopy: (text: string) => void;
 }
 
 const STARTERS = [
-  { title: "Inspect a project or repo", sub: "Frontier Code · Git workspace", prompt: "List files in my workspace and summarize the architecture." },
-  { title: "Quick local answer ($0.00)", sub: "M4 Mini · Free", prompt: "Compare Unraid parity array vs mirrored NVMe ZFS pool for Docker appdata." },
-  { title: "Generate an image or diagram", sub: "Image Gen · Canvas", prompt: "Generate an image of a sleek minimalist homelab server rack." },
-  { title: "Research the web", sub: "Web Search + M4 Distill", prompt: "Search the web for the latest OpenRouter prompt caching pricing." }
+  { title: "Recall from Hindsight", sub: "Cross-session memory", prompt: "What do you remember about my homelab setup and Obsidian vault?" },
+  { title: "Save a note to Obsidian", sub: "Direct /vault write", prompt: "Create a quick scratch note in /vault/ideas.md for my next homelab project." },
+  { title: "Build & preview an app", sub: "Live /preview/ split-pane", prompt: "Scaffold a small web dashboard and tell me what port the dev server runs on." },
+  { title: "Generate an image", sub: "Via Hermes image_generate", prompt: "Generate an image of a sleek minimalist homelab server rack." }
 ];
 
 export function ChatStream({
   messages,
   sending,
   streamingText,
+  streamingThinking,
   streamingModel,
   streamingStatus,
   onStarterPrompt,
-  onEscalate,
-  onUndo,
-  onFork,
-  onApproval,
   onCopy
 }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -71,9 +65,9 @@ export function ChatStream({
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6">
         <div className="max-w-2xl mx-auto h-full flex flex-col justify-center py-8 space-y-5">
           <div className="space-y-1">
-            <h2 className="text-base font-semibold tracking-tight">Ready when you are.</h2>
+            <h2 className="text-base font-semibold tracking-tight">Connected to Hermes.</h2>
             <p className="text-xs text-[var(--muted-foreground)]">
-              Your M4 Mac Mini handles routing, memory &amp; compaction for $0.00. OpenRouter runs only when needed.
+              Thin UI + live /preview/ shell + OpenRouter spend tracking. Hermes owns tools, Obsidian (/vault), and Hindsight memory.
             </p>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -113,72 +107,31 @@ export function ChatStream({
         } catch {
           toolLogs = [];
         }
-        let approval: Approval | null = null;
-        try {
-          approval = msg.approval_json ? JSON.parse(msg.approval_json) : null;
-        } catch {
-          approval = null;
-        }
 
         return (
           <div key={msg.id} className="max-w-2xl mx-auto space-y-2.5 pt-1">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className={`w-1.5 h-1.5 rounded-full ${isFree ? "bg-[var(--success)]" : "bg-[var(--primary)]"}`} />
-              <span className="font-semibold">{msg.model_used || "Loom"}</span>
+              <span className="font-semibold">{msg.model_used || "Hermes"}</span>
               <span className={`px-2 py-0.5 rounded-full font-mono text-xs ${isFree ? "bg-[var(--success)]/15 text-[var(--success)]" : "bg-[var(--secondary)] text-[var(--muted-foreground)]"}`}>
-                ${msg.cost_usd.toFixed(3)} · {isFree ? "Local $0" : `${msg.cached_pct}% cached`}
+                ${msg.cost_usd.toFixed(4)}{msg.cached_pct > 0 ? ` · ${msg.cached_pct}% cached` : ""}
               </span>
             </div>
 
             <div className="pl-3.5 space-y-3">
-              <div className={msg.undone ? "line-through opacity-50" : ""}>
-                <MarkdownContent content={msg.content} />
-              </div>
-
               {toolLogs.map((log, i) => (
                 <details key={i} className="rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs overflow-hidden">
                   <summary className="px-3 py-1.5 cursor-pointer font-mono text-[var(--muted-foreground)] hover:text-[var(--foreground)] flex items-center gap-2">
-                    <span className="text-[var(--success)]">✓</span>
+                    <span className="text-[var(--primary)]">▸</span>
                     <span>{log.name}</span>
                   </summary>
-                  <pre className="px-3 pb-2.5 pt-1.5 border-t border-[var(--border)] font-mono text-xs text-[var(--muted-foreground)] overflow-x-auto leading-relaxed">
+                  <pre className="px-3 pb-2.5 pt-1.5 border-t border-[var(--border)] font-mono text-xs text-[var(--muted-foreground)] overflow-x-auto leading-relaxed whitespace-pre-wrap">
                     {log.raw || log.summary}
                   </pre>
                 </details>
               ))}
 
-              {approval && (
-                approval.status === "approved" ? (
-                  <div className="px-3 py-2 rounded-lg border border-[var(--success)]/35 bg-[var(--success)]/10 text-[var(--success)] text-xs font-medium">
-                    ✓ Executed `{approval.command}`
-                  </div>
-                ) : approval.status === "cancelled" ? (
-                  <div className="px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs text-[var(--muted-foreground)]">
-                    Cancelled `{approval.command}`
-                  </div>
-                ) : (
-                  <div className="p-3 rounded-xl border border-[var(--warning)]/35 bg-[var(--warning)]/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
-                    <div className="space-y-0.5">
-                      <div className="font-semibold text-[var(--warning)]">Approval Required</div>
-                      <div className="font-mono">{approval.command}</div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        onClick={() => onApproval(msg.id, true)}
-                        className="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold hover:opacity-90"
-                      >
-                        Approve
-                      </button>
-                      <button
-                        onClick={() => onApproval(msg.id, false)}
-                        className="px-2.5 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] hover:opacity-90"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                )
-              )}
+              <MarkdownContent content={msg.content} />
 
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
@@ -195,28 +148,6 @@ export function ChatStream({
                     {speakingId === msg.id ? "Stop Audio" : "Read"}
                   </button>
                 )}
-                <button
-                  onClick={() => onFork(msg.id)}
-                  className="px-2 py-1 rounded-md hover:bg-[var(--secondary)] text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                >
-                  ⑂ Fork
-                </button>
-                {isFree && (
-                  <button
-                    onClick={() => onEscalate(msg.id)}
-                    className="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium"
-                  >
-                    ↺ Escalate to Frontier
-                  </button>
-                )}
-                {!isFree && !msg.undone && (
-                  <button
-                    onClick={() => onUndo(msg.id)}
-                    className="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--secondary)] text-xs font-medium"
-                  >
-                    ↶ Undo Turn
-                  </button>
-                )}
               </div>
             </div>
           </div>
@@ -227,11 +158,21 @@ export function ChatStream({
         <div className="max-w-2xl mx-auto space-y-2 pt-1">
           <div className="flex items-center gap-2 text-xs">
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--primary)] animate-pulse" />
-            <span className="font-semibold">{streamingModel || "Loom"}</span>
+            <span className="font-semibold">{streamingModel || "Hermes"}</span>
             {streamingStatus && (
               <span className="text-[var(--muted-foreground)] font-mono">{streamingStatus}</span>
             )}
           </div>
+          {streamingThinking && (
+            <details open className="ml-3.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs overflow-hidden">
+              <summary className="px-3 py-1.5 cursor-pointer font-mono text-[var(--muted-foreground)]">
+                Thinking...
+              </summary>
+              <pre className="px-3 pb-2.5 pt-1.5 border-t border-[var(--border)] font-mono text-xs text-[var(--muted-foreground)] overflow-x-auto leading-relaxed whitespace-pre-wrap">
+                {streamingThinking}
+              </pre>
+            </details>
+          )}
           {streamingText && (
             <div className="pl-3.5">
               <MarkdownContent content={streamingText} />

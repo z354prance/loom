@@ -1,13 +1,11 @@
-import type { SystemStatus, Task, TokenBreakdown } from "../types";
+import type { SystemStatus, Task } from "../types";
 import { LoomLogo } from "./Logo";
 
 interface Props {
   status: SystemStatus | null;
   activeTask: Task | null;
-  tokens: TokenBreakdown;
   onToggleSidebar: () => void;
   onToggleCanvas: () => void;
-  onOpenXray: () => void;
   onOpenAnalytics: () => void;
   onOpenSettings: () => void;
   onOpenCmd: () => void;
@@ -16,10 +14,8 @@ interface Props {
 export function TopHud({
   status,
   activeTask,
-  tokens,
   onToggleSidebar,
   onToggleCanvas,
-  onOpenXray,
   onOpenAnalytics,
   onOpenSettings,
   onOpenCmd
@@ -28,10 +24,9 @@ export function TopHud({
   const balStr = remaining !== null && remaining !== undefined ? `$${remaining.toFixed(2)}` : "--";
   const todayStr = status ? `-$${status.today_spend_usd.toFixed(2)} today` : "$0.00 today";
   const taskCost = activeTask ? `$${activeTask.total_cost_usd.toFixed(3)}` : "$0.000";
-  const totTok = tokens.system + tokens.memories + tokens.summary + tokens.recent;
-  const tokStr = `${(totTok / 1000).toFixed(1)}k / 16k`;
 
-  const pct = (v: number) => `${totTok > 0 ? Math.max(2, Math.round((v / totTok) * 100)) : 25}%`;
+  const hermesOnline = status?.hermes.online ?? false;
+  const hermesModel = status?.hermes.default_model?.split("/").pop() || "hermes-agent";
   const m4Online = status?.m4_mini.online ?? false;
 
   return (
@@ -61,7 +56,7 @@ export function TopHud({
         </button>
       </div>
 
-      {/* 4-Cell Precision Cockpit Telemetry Bar */}
+      {/* 4-Cell Thin-Loom Cockpit Telemetry Bar */}
       <div className="hidden lg:flex items-stretch rounded-xl border border-[var(--border)] bg-[var(--background)]/80 overflow-hidden text-xs divide-x divide-[var(--border)]">
         <button onClick={onOpenAnalytics} title="Open Spend & Cache Savings Dashboard" className="px-3 py-1 flex flex-col justify-center min-w-[125px] hover:bg-[var(--secondary)]/60 transition-colors text-left">
           <div className="flex items-center justify-between gap-2 w-full text-[var(--muted-foreground)]">
@@ -76,10 +71,10 @@ export function TopHud({
           </div>
         </button>
 
-        <div className="px-3 py-1 flex flex-col justify-center min-w-[120px]">
+        <div className="px-3 py-1 flex flex-col justify-center min-w-[125px]">
           <div className="flex items-center justify-between gap-2 text-[var(--muted-foreground)]">
             <span className="font-medium tracking-wide">TASK</span>
-            <span className="font-mono text-[var(--primary)] truncate max-w-[85px]">{activeTask?.route_label.split("·")[1]?.trim() || "Auto"}</span>
+            <span className="font-mono text-[var(--primary)] truncate max-w-[85px]">{activeTask?.route_label.split("·")[1]?.trim() || "Hermes"}</span>
           </div>
           <div className="flex items-center gap-1.5 mt-0.5 font-mono tabular-nums">
             <span className="font-semibold">{taskCost}</span>
@@ -87,16 +82,18 @@ export function TopHud({
           </div>
         </div>
 
-        <button onClick={onOpenXray} className="px-3 py-1 flex flex-col justify-center min-w-[150px] hover:bg-[var(--secondary)]/60 transition-colors text-left">
+        <button onClick={onOpenSettings} title="Configure Hermes Agent URL & API Key" className="px-3 py-1 flex flex-col justify-center min-w-[140px] hover:bg-[var(--secondary)]/60 transition-colors text-left">
           <div className="flex items-center justify-between gap-2 w-full text-[var(--muted-foreground)]">
-            <span className="font-medium tracking-wide">CONTEXT</span>
-            <span className="font-mono text-[var(--foreground)]">{tokStr}</span>
+            <span className="flex items-center gap-1 font-medium tracking-wide">
+              <span className={`w-1.5 h-1.5 rounded-full ${hermesOnline ? "bg-[var(--success)] animate-pulse" : "bg-[var(--warning)]"}`} />
+              HERMES
+            </span>
+            <span className={`font-mono ${hermesOnline ? "text-[var(--success)]" : "text-[var(--warning)]"}`}>
+              {hermesOnline ? `${status?.hermes.latency_ms ?? 0}ms` : "Offline"}
+            </span>
           </div>
-          <div className="w-full h-1.5 rounded-full bg-[var(--secondary)] overflow-hidden flex gap-px mt-1">
-            <div className="bg-[var(--chart-1)]" style={{ width: pct(tokens.system) }} />
-            <div className="bg-[var(--chart-2)]" style={{ width: pct(tokens.memories) }} />
-            <div className="bg-[var(--chart-3)]" style={{ width: pct(tokens.summary) }} />
-            <div className="bg-[var(--chart-4)]" style={{ width: pct(tokens.recent) }} />
+          <div className="font-mono text-[var(--foreground)] mt-0.5 truncate max-w-[130px]">
+            {hermesModel}
           </div>
         </button>
 
@@ -111,15 +108,12 @@ export function TopHud({
             </span>
           </div>
           <div className="font-mono text-[var(--foreground)] mt-0.5 truncate max-w-[125px]">
-            {status?.m4_mini.model || "qwen2.5:14b"}
+            {status?.m4_mini.model || "qwen3.5:9b"}
           </div>
         </div>
       </div>
 
       <div className="flex items-center gap-1.5 shrink-0">
-        <button onClick={onOpenXray} className="lg:hidden px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs font-mono">
-          {(totTok / 1000).toFixed(1)}k
-        </button>
         <button
           onClick={onToggleCanvas}
           className="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-xs font-medium flex items-center gap-1.5"
@@ -128,11 +122,11 @@ export function TopHud({
             <rect x="3" y="3" width="18" height="18" rx="2" />
             <path d="M15 3v18" />
           </svg>
-          <span className="hidden sm:inline">Canvas</span>
+          <span className="hidden sm:inline">Preview</span>
         </button>
         <button
           onClick={onOpenSettings}
-          title="Settings & Model Tiers"
+          title="Settings"
           className="p-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">

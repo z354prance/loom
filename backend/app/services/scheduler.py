@@ -1,17 +1,13 @@
-"""Background scheduler for nightly SQLite backups and recurring user automations."""
+"""Background scheduler for nightly SQLite backups and webhook test notifications."""
 
 import asyncio
 import sqlite3
-import uuid
 from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any
 
 import httpx
 
-from ..config import BACKUPS_DIR, DB_PATH, WORKSPACES_DIR
-from ..db import get_all_settings, get_db, set_setting
-from . import agent
+from ..config import BACKUPS_DIR, DB_PATH
+from ..db import get_all_settings, set_setting
 
 
 def create_sqlite_backup() -> str:
@@ -56,57 +52,8 @@ async def send_webhook(title: str, body: str) -> tuple[bool, str]:
         return False, str(exc)
 
 
-async def run_automation(auto: dict[str, Any]) -> str:
-    """Execute one scheduled automation in a dedicated [Auto] task."""
-    now = datetime.now(timezone.utc).isoformat()
-    task_id = str(uuid.uuid4())
-    ws_path = str(WORKSPACES_DIR / f"auto-{task_id[:8]}")
-    Path(ws_path).mkdir(parents=True, exist_ok=True)
-
-    with get_db() as conn:
-        user_row = conn.execute(
-            "SELECT id, username, role, user_profile FROM users WHERE id = ?",
-            (auto.get("user_id", ""),),
-        ).fetchone()
-        if not user_row:
-            user_row = conn.execute(
-                "SELECT id, username, role, user_profile FROM users ORDER BY created_at ASC LIMIT 1"
-            ).fetchone()
-        if not user_row:
-            return ""
-        user = dict(user_row)
-        title = f"[Auto] {auto.get('name', 'Scheduled Task')}"
-        conn.execute(
-            """
-            INSERT INTO tasks (id, user_id, project_id, title, workspace_path, updated_at, created_at)
-            VALUES (?, ?, NULL, ?, ?, ?, ?)
-            """,
-            (task_id, user["id"], title, ws_path, now, now),
-        )
-        task_row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
-
-    await agent.run_turn(
-        user=user,
-        task=dict(task_row),
-        user_prompt=auto.get("prompt", ""),
-        mode=auto.get("mode", "auto"),
-    )
-
-    automations = list(get_all_settings().get("automations") or [])
-    for a in automations:
-        if a.get("id") == auto.get("id"):
-            a["last_run_at"] = datetime.now(timezone.utc).isoformat()
-            a["last_task_id"] = task_id
-    set_setting("automations", automations)
-    try:
-        await send_webhook(f"Loom Auto: {auto.get('name', 'Task')}", f"Completed scheduled task '{title}'.")
-    except Exception:
-        pass
-    return task_id
-
-
 async def scheduler_loop() -> None:
-    """Check every 5 minutes for nightly SQLite backups and due automations."""
+    """Check every 5 minutes for nightly SQLite backups."""
     await asyncio.sleep(20)
     while True:
         try:
@@ -121,21 +68,6 @@ async def scheduler_loop() -> None:
                     backup_due = True
             if backup_due and DB_PATH.exists():
                 create_sqlite_backup()
-
-            now_dt = datetime.now(timezone.utc)
-            for auto in list(settings.get("automations") or []):
-                if not auto.get("enabled", True):
-                    continue
-                interval_sec = max(1, int(auto.get("interval_hours", 24))) * 3600
-                last_run = auto.get("last_run_at")
-                due = True
-                if last_run:
-                    try:
-                        due = (now_dt - datetime.fromisoformat(last_run)).total_seconds() >= interval_sec
-                    except Exception:
-                        due = True
-                if due:
-                    await run_automation(auto)
         except Exception:
             pass
         await asyncio.sleep(300)

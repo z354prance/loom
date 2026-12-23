@@ -1,10 +1,7 @@
 import type {
-  AgentProfile,
   AppSettings,
   Attachment,
-  Automation,
-  McpServer,
-  MemoryCard,
+  Message,
   Project,
   Snippet,
   SpendAnalytics,
@@ -48,20 +45,7 @@ export const api = {
   saveSettings: (patch: Record<string, unknown>) =>
     req<{ ok: boolean }>("/api/settings", { method: "PUT", body: JSON.stringify(patch) }),
   syncCatalog: () => req<{ synced_count: number; synced_at: string }>("/api/catalog/sync", { method: "POST" }),
-  listCatalog: (q = "") =>
-    req<{ id: string; name: string; prompt_price: number }[]>(`/api/catalog?q=${encodeURIComponent(q)}`),
-  catalogRecommendations: () =>
-    req<{
-      recommendations: { tier: string; label: string; current: string; suggested: string; reason: string }[];
-    }>("/api/catalog/recommendations"),
   analytics: () => req<SpendAnalytics>("/api/analytics"),
-  listMcpServers: () => req<McpServer[]>("/api/mcp/servers"),
-  addMcpServer: (name: string, url: string, api_key = "") =>
-    req<McpServer>("/api/mcp/servers", { method: "POST", body: JSON.stringify({ name, url, api_key }) }),
-  syncMcpServer: (id: string) => req<McpServer>(`/api/mcp/servers/${id}/sync`, { method: "POST" }),
-  toggleMcpServer: (id: string, enabled: boolean) =>
-    req<McpServer>(`/api/mcp/servers/${id}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
-  deleteMcpServer: (id: string) => req<{ ok: boolean }>(`/api/mcp/servers/${id}`, { method: "DELETE" }),
 
   listSnippets: () => req<Snippet[]>("/api/snippets"),
   saveSnippet: (command: string, label: string, prompt: string) =>
@@ -69,37 +53,17 @@ export const api = {
   deleteSnippet: (command: string) =>
     req<{ ok: boolean }>(`/api/snippets/${encodeURIComponent(command)}`, { method: "DELETE" }),
 
-  listAutomations: () => req<Automation[]>("/api/automations"),
-  createAutomation: (name: string, prompt: string, mode = "auto", interval_hours = 24) =>
-    req<Automation>("/api/automations", {
-      method: "POST",
-      body: JSON.stringify({ name, prompt, mode, interval_hours })
-    }),
-  toggleAutomation: (id: string, enabled: boolean) =>
-    req<Automation>(`/api/automations/${id}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
-  runAutomationNow: (id: string) => req<{ ok: boolean; task_id: string }>(`/api/automations/${id}/run`, { method: "POST" }),
-  deleteAutomation: (id: string) => req<{ ok: boolean }>(`/api/automations/${id}`, { method: "DELETE" }),
-
   exportBackup: () => req<any>("/api/backup/export"),
   importBackup: (payload: Record<string, unknown>) =>
-    req<{ ok: boolean; imported_memories: number }>("/api/backup/import", {
+    req<{ ok: boolean }>("/api/backup/import", {
       method: "POST",
       body: JSON.stringify(payload)
     }),
   testWebhook: () => req<{ ok: boolean; detail: string }>("/api/webhook/test", { method: "POST" }),
 
-  listAgents: () => req<AgentProfile[]>("/api/agents"),
-  saveAgent: (payload: Partial<AgentProfile> & { name: string }) =>
-    req<AgentProfile>("/api/agents", { method: "POST", body: JSON.stringify(payload) }),
-  deleteAgent: (id: string) => req<{ ok: boolean }>(`/api/agents/${id}`, { method: "DELETE" }),
-
   listProjects: () => req<Project[]>("/api/projects"),
   createProject: (name: string, repo_url = "") =>
     req<Project>("/api/projects", { method: "POST", body: JSON.stringify({ name, repo_url }) }),
-  updateProject: (projectId: string, patch: { shared_memory: string }) =>
-    req<Project>(`/api/projects/${projectId}`, { method: "PATCH", body: JSON.stringify(patch) }),
-  syncProjectMemory: (projectId: string) =>
-    req<Project>(`/api/projects/${projectId}/sync-memory`, { method: "POST" }),
   deleteProject: (projectId: string) =>
     req<{ ok: boolean }>(`/api/projects/${projectId}`, { method: "DELETE" }),
 
@@ -111,26 +75,32 @@ export const api = {
   deleteTask: (taskId: string) =>
     req<{ ok: boolean }>(`/api/tasks/${taskId}`, { method: "DELETE" }),
   getTaskDetail: (taskId: string) =>
-    req<{ task: Task; messages: any[]; xray: { tokens: any; memories: MemoryCard[]; summary: string } }>(`/api/tasks/${taskId}`),
-  sendMessage: (taskId: string, prompt: string, mode: string, attachments: Attachment[] = [], agentId = "general") =>
+    req<{ task: Task; messages: Message[] }>(`/api/tasks/${taskId}`),
+  setTaskPreview: (taskId: string, payload: { url?: string; port?: number }) =>
+    req<Task>(`/api/tasks/${taskId}/preview`, {
+      method: "PUT",
+      body: JSON.stringify(payload)
+    }),
+  clearTaskPreview: (taskId: string) =>
+    req<Task>(`/api/tasks/${taskId}/preview`, { method: "DELETE" }),
+  sendMessage: (taskId: string, prompt: string, model = "", attachments: Attachment[] = []) =>
     req<any>(`/api/tasks/${taskId}/messages`, {
       method: "POST",
-      body: JSON.stringify({ prompt, mode, attachments, agent_id: agentId })
+      body: JSON.stringify({ prompt, model, attachments })
     }),
   streamMessage: async (
     taskId: string,
     prompt: string,
-    mode: string,
+    model: string,
     attachments: Attachment[],
     onEvent: (ev: { type: string; [key: string]: any }) => void,
-    signal?: AbortSignal,
-    agentId = "general"
+    signal?: AbortSignal
   ) => {
     const res = await fetch(`/api/tasks/${taskId}/stream`, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt, mode, attachments, agent_id: agentId }),
+      body: JSON.stringify({ prompt, model, attachments }),
       signal
     });
     if (!res.ok || !res.body) {
@@ -155,20 +125,6 @@ export const api = {
       }
     }
   },
-  escalateMessage: (taskId: string, msgId: string) =>
-    req<any>(`/api/tasks/${taskId}/messages/${msgId}/escalate`, { method: "POST" }),
-  undoMessage: (taskId: string, msgId: string) =>
-    req<{ ok: boolean }>(`/api/tasks/${taskId}/messages/${msgId}/undo`, { method: "POST" }),
-  forkMessage: (taskId: string, msgId: string) =>
-    req<Task>(`/api/tasks/${taskId}/messages/${msgId}/fork`, { method: "POST" }),
-  resolveApproval: (taskId: string, msgId: string, approve: boolean) =>
-    req<{ ok: boolean }>(`/api/tasks/${taskId}/messages/${msgId}/approval`, {
-      method: "POST",
-      body: JSON.stringify({ approve })
-    }),
-  compactTask: (taskId: string) => req<any>(`/api/tasks/${taskId}/compact`, { method: "POST" }),
-  updateSummary: (taskId: string, summary: string) =>
-    req<{ ok: boolean }>(`/api/tasks/${taskId}/summary`, { method: "PUT", body: JSON.stringify({ summary }) }),
   uploadFile: (taskId: string, file: File) => {
     const fd = new FormData();
     fd.append("file", file);
@@ -203,15 +159,5 @@ export const api = {
   searchChats: (q: string) =>
     req<{ task_id: string; task_title: string; snippet: string; created_at: string }[]>(
       `/api/search?q=${encodeURIComponent(q)}`
-    ),
-
-  listMemories: () => req<MemoryCard[]>("/api/memories"),
-  createMemory: (category: string, content: string, project_id: string | null = null) =>
-    req<MemoryCard>("/api/memories", { method: "POST", body: JSON.stringify({ category, content, project_id }) }),
-  updateMemory: (id: string, category: string, content: string) =>
-    req<{ ok: boolean }>(`/api/memories/${id}`, { method: "PATCH", body: JSON.stringify({ category, content }) }),
-  deleteMemory: (id: string) => req<{ ok: boolean }>(`/api/memories/${id}`, { method: "DELETE" }),
-  getProfile: () => req<{ user_profile: string }>("/api/profile"),
-  updateProfile: (user_profile: string) =>
-    req<{ ok: boolean }>("/api/profile", { method: "PUT", body: JSON.stringify({ user_profile }) })
+    )
 };

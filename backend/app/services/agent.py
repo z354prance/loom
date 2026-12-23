@@ -1,6 +1,5 @@
-"""End-to-end agent turn execution: routing, tool loop, cost ledger, and async memory/compaction."""
+"""Thin Hermes Agent turn proxy: streams :8642/v1 and records spend in SQLite."""
 
-import asyncio
 import base64
 import json
 import uuid
@@ -9,22 +8,37 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from ..db import get_all_settings, get_db
-from ..providers import local_m4, openrouter
-from ..tools import media, registry, web, workspace
-from . import context, memory, router
+from pypdf import PdfReader
 
-MAX_TOOL_STEPS = 8
+from ..db import get_db
+from ..providers import hermes, openrouter
+
+MAX_HISTORY_MESSAGES = 40
+MAX_DOC_CHARS = 16000
 
 
-async def _prepare_attachments(
+def _read_document(ws_path: str, filename: str) -> str:
+    p = Path(ws_path) / filename
+    if not p.exists():
+        return ""
+    if p.suffix.lower() == ".pdf":
+        try:
+            reader = PdfReader(str(p))
+            pages = [page.extract_text() or "" for page in reader.pages[:25]]
+            return "\n\n".join(pages).strip()[:MAX_DOC_CHARS] or "(Empty PDF)"
+        except Exception as exc:
+            return f"(Failed to read PDF: {exc})"
+    return p.read_text(encoding="utf-8", errors="replace")[:MAX_DOC_CHARS]
+
+
+def _prepare_attachments(
     ws_path: str,
     prompt: str,
     attachments: list[dict[str, Any]] | None,
-) -> tuple[bool, str, list[dict[str, Any]] | None, str]:
-    """Process image & document attachments; distill large docs on M4 Mini for $0.00."""
+) -> tuple[str, list[dict[str, Any]] | None, str]:
+    """Attach images as base64 image_url blocks and inline text/PDF documents."""
     if not attachments:
-        return False, prompt, None, ""
+        return prompt, None, ""
 
     doc_sections: list[str] = []
     image_blocks: list[dict[str, Any]] = []
@@ -44,10 +58,9 @@ async def _prepare_attachments(
             b64 = base64.b64encode(fpath.read_bytes()).decode("ascii")
             image_blocks.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
         else:
-            raw_doc = web.read_document(ws_path, fname)
-            if len(raw_doc) > 4000:
-                raw_doc = await local_m4.distill_text(f"document ({fname})", raw_doc)
-            doc_sections.append(f"[Attached Document: {fname}]\n{raw_doc}")
+            raw_doc = _read_document(ws_path, fname)
+            if raw_doc:
+                doc_sections.append(f"[Attached Document: {fname}]\n{raw_doc}")
 
     enriched_text = prompt
     if doc_sections:
@@ -58,7 +71,49 @@ async def _prepare_attachments(
         multimodal = [{"type": "text", "text": enriched_text}, *image_blocks]
 
     display_suffix = f"\n\n[Attached: {', '.join(labels)}]" if labels else ""
-    return bool(image_blocks), enriched_text, multimodal, display_suffix
+    return enriched_text, multimodal, display_suffix
+
+
+def _build_hermes_messages(
+    task_id: str,
+    enriched_prompt: str,
+    multimodal_content: list[dict[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    """Load recent non-undone user/assistant messages with zero Loom prompt injection."""
+    with get_db() as conn:
+        rows = conn.execute(
+            """
+            SELECT role, content
+            FROM messages
+            WHERE task_id = ? AND undone = 0 AND role IN ('user', 'assistant')
+            ORDER BY created_at DESC
+            LIMIT ?
+            """,
+            (task_id, MAX_HISTORY_MESSAGES),
+        ).fetchall()
+
+    messages: list[dict[str, Any]] = [
+        {"role": r["role"], "content": r["content"]} for r in reversed(rows)
+    ]
+    messages.append(
+        {"role": "user", "content": multimodal_content if multimodal_content else enriched_prompt}
+    )
+    return messages
+
+
+def _estimate_cost_from_catalog(model: str, prompt_tokens: int, completion_tokens: int) -> float:
+    if not model or (prompt_tokens == 0 and completion_tokens == 0):
+        return 0.0
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT prompt_price, completion_price FROM model_catalog WHERE id = ?",
+            (model,),
+        ).fetchone()
+    if not row:
+        return 0.0
+    p_price = float(row["prompt_price"] or 0.0)
+    c_price = float(row["completion_price"] or 0.0)
+    return max(0.0, prompt_tokens * p_price + completion_tokens * c_price)
 
 
 def _record_ledger(
@@ -95,296 +150,25 @@ def _record_ledger(
         )
 
 
-async def _post_turn_housekeeping(
-    user_id: str,
-    task_id: str,
-    project_id: str | None,
-    user_prompt: str,
-    assistant_reply: str,
-) -> None:
-    """Async $0.00 housekeeping on M4 Mac Mini: extract memories & compact if threshold reached."""
-    try:
-        items = await local_m4.extract_memories(user_prompt, assistant_reply)
-        for item in items:
-            await memory.save_memory(
-                user_id=user_id,
-                category=item["category"],
-                content=item["content"],
-                project_id=project_id,
-            )
-    except Exception:
-        pass
-    try:
-        await context.compact_task_history(task_id, force=False)
-    except Exception:
-        pass
-
-
-def _resolve_agent(agent_id: str | None) -> dict[str, Any]:
-    agents = get_all_settings().get("agents") or []
-    if agent_id:
-        for a in agents:
-            if a.get("id") == agent_id:
-                return a
-    for a in agents:
-        if a.get("id") == "general":
-            return a
-    return {"id": "general", "name": "Generalist", "mode": "auto", "tool_group": "all", "system_prompt": ""}
-
-
-async def run_turn(
-    user: dict[str, Any],
-    task: dict[str, Any],
-    user_prompt: str,
-    mode: str = "auto",
-    save_user_message: bool = True,
-    attachments: list[dict[str, Any]] | None = None,
-    agent_id: str | None = None,
-) -> dict[str, Any]:
-    """Execute a complete user turn and persist messages, costs, and canvas updates."""
-    now = datetime.now(timezone.utc).isoformat()
-    task_id = task["id"]
-    ws_path = task["workspace_path"]
-    project_name = None
-
-    has_images, enriched_prompt, multimodal_content, display_suffix = await _prepare_attachments(
-        ws_path, user_prompt, attachments
-    )
-
-    if task.get("project_id"):
-        with get_db() as conn:
-            prow = conn.execute("SELECT name FROM projects WHERE id = ?", (task["project_id"],)).fetchone()
-            if prow:
-                project_name = prow["name"]
-
-    if save_user_message:
-        user_msg_id = str(uuid.uuid4())
-        with get_db() as conn:
-            conn.execute(
-                "INSERT INTO messages (id, task_id, role, content, created_at) VALUES (?, ?, 'user', ?, ?)",
-                (user_msg_id, task_id, user_prompt + display_suffix, now),
-            )
-            if task["title"] in ("New Task", "New Scratchpad"):
-                new_title = user_prompt.strip()[:40] + ("…" if len(user_prompt.strip()) > 40 else "")
-                conn.execute("UPDATE tasks SET title = ?, updated_at = ? WHERE id = ?", (new_title, now, task_id))
-
-    selected_agent = _resolve_agent(agent_id)
-    effective_mode = selected_agent.get("mode", "auto") if mode == "auto" and selected_agent.get("mode") not in (None, "", "auto") else mode
-
-    route = await router.route_prompt(
-        prompt=enriched_prompt,
-        requested_mode=effective_mode,
-        has_project=bool(task.get("project_id")),
-        has_image_attachment=has_images,
-    )
-
-    ctx = await context.assemble_context(
-        user=user,
-        task=task,
-        latest_user_prompt=enriched_prompt,
-        project_name=project_name,
-        multimodal_user_content=multimodal_content,
-        agent_system_prompt=selected_agent.get("system_prompt", ""),
-    )
-
-    # Direct Image Generation Tier
-    if route["tier"] == "image":
-        img_res = await media.tool_generate_image(user_prompt)
-        files = img_res.get("files", [])
-        cost = float(img_res.get("cost_usd", 0.0))
-        raw_text = (img_res.get("text") or "").strip()
-        if files:
-            img_md = f"![Generated Image](/api/media/{files[0]})"
-            reply_text = f"{raw_text}\n\n{img_md}" if raw_text else img_md
-        else:
-            reply_text = raw_text or "Image generation finished."
-        canvas_obj = (
-            {
-                "type": "image",
-                "file": files[0],
-                "prompt": user_prompt,
-                "enhanced_prompt": img_res.get("enhanced_prompt", user_prompt),
-                "aspect_ratio": img_res.get("aspect_ratio", "1:1"),
-                "model": img_res.get("model", ""),
-                "reason": img_res.get("director_reason", ""),
-            }
-            if files
-            else {"type": "none"}
-        )
-        msg_id = str(uuid.uuid4())
-        route_label = f"Image → {img_res['model'].split('/')[-1]}"
-        _record_ledger(user["id"], task_id, img_res.get("generation_id", ""), img_res["model"], 0, 0, 0, cost)
-        with get_db() as conn:
-            conn.execute(
-                """
-                INSERT INTO messages (id, task_id, role, content, model_used, cost_usd, cached_pct, created_at)
-                VALUES (?, ?, 'assistant', ?, ?, ?, 0, ?)
-                """,
-                (msg_id, task_id, reply_text, img_res["model"], cost, datetime.now(timezone.utc).isoformat()),
-            )
-            conn.execute(
-                "UPDATE tasks SET total_cost_usd = total_cost_usd + ?, route_label = ?, canvas_json = ?, updated_at = ? WHERE id = ?",
-                (cost, route_label, json.dumps(canvas_obj), datetime.now(timezone.utc).isoformat(), task_id),
-            )
-        return {"message_id": msg_id, "route": route_label, "cost_usd": cost, "tokens": ctx["tokens"]}
-
-    # Local M4 Mac Mini Tier ($0.00)
-    if route["is_local"]:
-        try:
-            local_res = await local_m4.chat_completion(ctx["messages"])
-            msg_id = str(uuid.uuid4())
-            route_label = f"Auto → M4 Local ({local_res['model']})"
-            with get_db() as conn:
-                conn.execute(
-                    """
-                    INSERT INTO messages (id, task_id, role, content, model_used, cost_usd, cached_pct, created_at)
-                    VALUES (?, ?, 'assistant', ?, ?, 0.0, 100, ?)
-                    """,
-                    (msg_id, task_id, local_res["content"], f"M4 Local · {local_res['model']}", datetime.now(timezone.utc).isoformat()),
-                )
-                conn.execute(
-                    "UPDATE tasks SET route_label = ?, updated_at = ? WHERE id = ?",
-                    (route_label, datetime.now(timezone.utc).isoformat(), task_id),
-                )
-            asyncio.create_task(
-                _post_turn_housekeeping(user["id"], task_id, task.get("project_id"), user_prompt, local_res["content"])
-            )
-            return {"message_id": msg_id, "route": route_label, "cost_usd": 0.0, "tokens": ctx["tokens"]}
-        except Exception:
-            # Graceful fallback to OpenRouter Fast tier if M4 Mini is offline
-            route["models"] = route["models"][1:] or ["google/gemini-2.5-flash-lite"]
-
-    # Cloud OpenRouter Tier with Tool Loop & Failover
-    checkpoint_sha = workspace.git_checkpoint(ws_path, f"pre-turn: {user_prompt[:40]}")
-    llm_messages = list(ctx["messages"])
-    total_turn_cost = 0.0
-    last_model = route["models"][0]
-    last_cached_pct = 0
-    tool_logs: list[dict[str, Any]] = []
-    canvas_obj: dict[str, Any] | None = None
-    pending_approval: dict[str, Any] | None = None
-    final_text = ""
-
-    for _ in range(MAX_TOOL_STEPS):
-        res = await openrouter.chat_completion_with_failover(
-            models=route["models"],
-            messages=llm_messages,
-            tools=registry.get_all_tool_definitions(tool_group=selected_agent.get("tool_group", "all")),
-        )
-        last_model = res["model"]
-        last_cached_pct = res["cached_pct"]
-        total_turn_cost += res["cost_usd"]
-        _record_ledger(
-            user["id"],
-            task_id,
-            res["generation_id"],
-            res["model"],
-            res["prompt_tokens"],
-            res["cached_tokens"],
-            res["completion_tokens"],
-            res["cost_usd"],
-        )
-
-        tool_calls = res.get("tool_calls") or []
-        if not tool_calls:
-            final_text = res["content"]
-            break
-
-        llm_messages.append({"role": "assistant", "content": res["content"] or "", "tool_calls": tool_calls})
-        for tc in tool_calls:
-            fn = tc.get("function") or {}
-            tname = fn.get("name", "")
-            targs = fn.get("arguments", "{}")
-            t_res = await registry.execute_tool(tname, targs, task_id=task_id, workspace_path=ws_path)
-            total_turn_cost += t_res["extra_cost"]
-            tool_logs.append({"name": tname, "summary": t_res["llm_output"][:220], "raw": t_res["raw_output"][:4000]})
-            if t_res["canvas_update"]:
-                canvas_obj = t_res["canvas_update"]
-            if t_res["requires_approval"]:
-                pending_approval = t_res["requires_approval"]
-
-            llm_messages.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": tc.get("id", str(uuid.uuid4())),
-                    "content": t_res["llm_output"],
-                }
-            )
-
-        if pending_approval:
-            final_text = res["content"] or f"Paused for your approval before running `{pending_approval['command']}`."
-            break
-    else:
-        final_text = final_text or "Completed tool execution steps."
-
-    msg_id = str(uuid.uuid4())
-    short_model = last_model.split("/")[-1]
-    route_label = f"{route['tier'].title()} → {short_model} · {last_cached_pct}% cached"
-    now_done = datetime.now(timezone.utc).isoformat()
-
-    with get_db() as conn:
-        conn.execute(
-            """
-            INSERT INTO messages (
-                id, task_id, role, content, model_used, cost_usd, cached_pct,
-                tool_logs_json, approval_json, git_sha, created_at
-            ) VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                msg_id,
-                task_id,
-                final_text,
-                short_model,
-                total_turn_cost,
-                last_cached_pct,
-                json.dumps(tool_logs),
-                json.dumps(pending_approval) if pending_approval else None,
-                checkpoint_sha,
-                now_done,
-            ),
-        )
-        if canvas_obj:
-            conn.execute(
-                "UPDATE tasks SET total_cost_usd = total_cost_usd + ?, route_label = ?, canvas_json = ?, updated_at = ? WHERE id = ?",
-                (total_turn_cost, route_label, json.dumps(canvas_obj), now_done, task_id),
-            )
-        else:
-            conn.execute(
-                "UPDATE tasks SET total_cost_usd = total_cost_usd + ?, route_label = ?, updated_at = ? WHERE id = ?",
-                (total_turn_cost, route_label, now_done, task_id),
-            )
-
-    asyncio.create_task(
-        _post_turn_housekeeping(user["id"], task_id, task.get("project_id"), user_prompt, final_text)
-    )
-    return {"message_id": msg_id, "route": route_label, "cost_usd": total_turn_cost, "tokens": ctx["tokens"]}
-
-
 async def run_turn_stream(
     user: dict[str, Any],
     task: dict[str, Any],
     user_prompt: str,
-    mode: str = "auto",
+    model: str = "",
     attachments: list[dict[str, Any]] | None = None,
-    agent_id: str | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
-    """Stream a complete turn over SSE events: status, route, delta, tool, done, error."""
+    """Stream a turn through Hermes Agent :8642/v1 and persist message + spend."""
     now = datetime.now(timezone.utc).isoformat()
     task_id = task["id"]
     ws_path = task["workspace_path"]
-    project_name = None
 
     if attachments:
-        yield {"type": "status", "text": "Processing attachments..."}
-    has_images, enriched_prompt, multimodal_content, display_suffix = await _prepare_attachments(
+        yield {"type": "status", "text": "Preparing attachments..."}
+    enriched_prompt, multimodal_content, display_suffix = _prepare_attachments(
         ws_path, user_prompt, attachments
     )
 
-    if task.get("project_id"):
-        with get_db() as conn:
-            prow = conn.execute("SELECT name FROM projects WHERE id = ?", (task["project_id"],)).fetchone()
-            if prow:
-                project_name = prow["name"]
+    llm_messages = _build_hermes_messages(task_id, enriched_prompt, multimodal_content)
 
     user_msg_id = str(uuid.uuid4())
     with get_db() as conn:
@@ -392,211 +176,134 @@ async def run_turn_stream(
             "INSERT INTO messages (id, task_id, role, content, created_at) VALUES (?, ?, 'user', ?, ?)",
             (user_msg_id, task_id, user_prompt + display_suffix, now),
         )
-        if task["title"] in ("New Task", "New Scratchpad"):
+        if task.get("title") in ("New Task", "New Scratchpad"):
             new_title = user_prompt.strip()[:40] + ("…" if len(user_prompt.strip()) > 40 else "")
-            conn.execute("UPDATE tasks SET title = ?, updated_at = ? WHERE id = ?", (new_title, now, task_id))
-
-    selected_agent = _resolve_agent(agent_id)
-    effective_mode = selected_agent.get("mode", "auto") if mode == "auto" and selected_agent.get("mode") not in (None, "", "auto") else mode
-
-    yield {"type": "status", "text": "Routing & retrieving memories..."}
-    route = await router.route_prompt(
-        prompt=enriched_prompt,
-        requested_mode=effective_mode,
-        has_project=bool(task.get("project_id")),
-        has_image_attachment=has_images,
-    )
-    ctx = await context.assemble_context(
-        user=user,
-        task=task,
-        latest_user_prompt=enriched_prompt,
-        project_name=project_name,
-        multimodal_user_content=multimodal_content,
-        agent_system_prompt=selected_agent.get("system_prompt", ""),
-    )
-
-    if route["tier"] == "image":
-        yield {"type": "status", "text": "M4 Director optimizing prompt & model..."}
-        img_res = await media.tool_generate_image(user_prompt)
-        yield {"type": "route", "model": img_res["model"].split("/")[-1], "is_local": False}
-        files = img_res.get("files", [])
-        cost = float(img_res.get("cost_usd", 0.0))
-        raw_text = (img_res.get("text") or "").strip()
-        if files:
-            img_md = f"![Generated Image](/api/media/{files[0]})"
-            reply_text = f"{raw_text}\n\n{img_md}" if raw_text else img_md
-        else:
-            reply_text = raw_text or "Image generation finished."
-        canvas_obj = (
-            {
-                "type": "image",
-                "file": files[0],
-                "prompt": user_prompt,
-                "enhanced_prompt": img_res.get("enhanced_prompt", user_prompt),
-                "aspect_ratio": img_res.get("aspect_ratio", "1:1"),
-                "model": img_res.get("model", ""),
-                "reason": img_res.get("director_reason", ""),
-            }
-            if files
-            else {"type": "none"}
-        )
-        msg_id = str(uuid.uuid4())
-        route_label = f"Image → {img_res['model'].split('/')[-1]}"
-        _record_ledger(user["id"], task_id, img_res.get("generation_id", ""), img_res["model"], 0, 0, 0, cost)
-        with get_db() as conn:
             conn.execute(
-                "INSERT INTO messages (id, task_id, role, content, model_used, cost_usd, cached_pct, created_at) VALUES (?, ?, 'assistant', ?, ?, ?, 0, ?)",
-                (msg_id, task_id, reply_text, img_res["model"], cost, datetime.now(timezone.utc).isoformat()),
+                "UPDATE tasks SET title = ?, updated_at = ? WHERE id = ?",
+                (new_title, now, task_id),
             )
-            conn.execute(
-                "UPDATE tasks SET total_cost_usd = total_cost_usd + ?, route_label = ?, canvas_json = ?, updated_at = ? WHERE id = ?",
-                (cost, route_label, json.dumps(canvas_obj), datetime.now(timezone.utc).isoformat(), task_id),
-            )
-        yield {"type": "delta", "content": reply_text}
-        yield {"type": "done", "message_id": msg_id, "route": route_label, "cost_usd": cost}
-        return
 
-    if route["is_local"]:
-        yield {"type": "route", "model": "M4 Local", "is_local": True}
+    usage_before: float | None = None
+    try:
+        credits_before = await openrouter.fetch_credits()
+        if isinstance(credits_before.get("total_usage"), (int, float)):
+            usage_before = float(credits_before["total_usage"])
+    except Exception:
+        usage_before = None
+
+    yield {"type": "status", "text": "Connecting to Hermes..."}
+
+    content_parts: list[str] = []
+    thinking_parts: list[str] = []
+    done_ev: dict[str, Any] | None = None
+
+    async for ev in hermes.chat_completion_stream(
+        messages=llm_messages,
+        model=model,
+        session_id=task_id,
+    ):
+        ev_type = ev.get("type")
+        if ev_type == "route":
+            yield {"type": "route", "model": ev.get("model", "hermes-agent"), "is_local": False}
+        elif ev_type == "thinking":
+            thinking_parts.append(ev.get("content", ""))
+            yield {"type": "thinking", "content": ev.get("content", "")}
+        elif ev_type == "delta":
+            content_parts.append(ev.get("content", ""))
+            yield {"type": "delta", "content": ev.get("content", "")}
+        elif ev_type == "done":
+            done_ev = ev
+
+    final_text = (done_ev.get("content") if done_ev else "".join(content_parts)).strip() or "Completed."
+    thinking_text = (done_ev.get("thinking") if done_ev else "".join(thinking_parts)).strip()
+    actual_model = str((done_ev or {}).get("model") or model or "hermes-agent")
+    short_model = actual_model.split("/")[-1]
+    prompt_tokens = int((done_ev or {}).get("prompt_tokens") or 0)
+    cached_tokens = int((done_ev or {}).get("cached_tokens") or 0)
+    completion_tokens = int((done_ev or {}).get("completion_tokens") or 0)
+    cached_pct = int((done_ev or {}).get("cached_pct") or 0)
+    gen_id = str((done_ev or {}).get("generation_id") or "")
+    turn_cost = float((done_ev or {}).get("cost_usd") or 0.0)
+
+    if turn_cost <= 0.0 and usage_before is not None:
         try:
-            final_local = ""
-            local_model = "qwen2.5:14b"
-            async for ev in local_m4.chat_completion_stream(ctx["messages"]):
-                if ev["type"] == "delta":
-                    final_local += ev["content"]
-                    yield {"type": "delta", "content": ev["content"]}
-                elif ev["type"] == "done":
-                    final_local = ev["content"]
-                    local_model = ev["model"]
-            msg_id = str(uuid.uuid4())
-            route_label = f"Auto → M4 Local ({local_model})"
-            with get_db() as conn:
-                conn.execute(
-                    "INSERT INTO messages (id, task_id, role, content, model_used, cost_usd, cached_pct, created_at) VALUES (?, ?, 'assistant', ?, ?, 0.0, 100, ?)",
-                    (msg_id, task_id, final_local, f"M4 Local · {local_model}", datetime.now(timezone.utc).isoformat()),
-                )
-                conn.execute(
-                    "UPDATE tasks SET route_label = ?, updated_at = ? WHERE id = ?",
-                    (route_label, datetime.now(timezone.utc).isoformat(), task_id),
-                )
-            asyncio.create_task(
-                _post_turn_housekeeping(user["id"], task_id, task.get("project_id"), user_prompt, final_local)
-            )
-            yield {"type": "done", "message_id": msg_id, "route": route_label, "cost_usd": 0.0}
-            return
+            credits_after = await openrouter.fetch_credits()
+            if isinstance(credits_after.get("total_usage"), (int, float)):
+                delta = float(credits_after["total_usage"]) - usage_before
+                if delta > 0.0:
+                    turn_cost = round(delta, 6)
         except Exception:
-            route["models"] = route["models"][1:] or ["google/gemini-2.5-flash-lite"]
+            pass
 
-    yield {"type": "route", "model": route["models"][0].split("/")[-1], "is_local": False}
-    checkpoint_sha = workspace.git_checkpoint(ws_path, f"pre-turn: {user_prompt[:40]}")
-    llm_messages = list(ctx["messages"])
-    total_turn_cost = 0.0
-    last_model = route["models"][0]
-    last_cached_pct = 0
-    tool_logs: list[dict[str, Any]] = []
-    canvas_obj: dict[str, Any] | None = None
-    pending_approval: dict[str, Any] | None = None
-    final_text_parts: list[str] = []
+    if turn_cost <= 0.0:
+        turn_cost = round(_estimate_cost_from_catalog(actual_model, prompt_tokens, completion_tokens), 6)
 
-    for _ in range(MAX_TOOL_STEPS):
-        step_done: dict[str, Any] | None = None
-        async for ev in openrouter.chat_completion_stream_with_failover(
-            models=route["models"],
-            messages=llm_messages,
-            tools=registry.get_all_tool_definitions(tool_group=selected_agent.get("tool_group", "all")),
-        ):
-            if ev["type"] == "delta":
-                final_text_parts.append(ev["content"])
-                yield {"type": "delta", "content": ev["content"]}
-            elif ev["type"] == "done":
-                step_done = ev
+    tool_logs: list[dict[str, str]] = []
+    if thinking_text:
+        tool_logs.append({"name": "thinking", "summary": thinking_text[:220], "raw": thinking_text[:8000]})
 
-        if not step_done:
-            break
-        last_model = step_done["model"]
-        last_cached_pct = step_done["cached_pct"]
-        total_turn_cost += step_done["cost_usd"]
-        _record_ledger(
-            user["id"],
-            task_id,
-            step_done["generation_id"],
-            step_done["model"],
-            step_done["prompt_tokens"],
-            step_done["cached_tokens"],
-            step_done["completion_tokens"],
-            step_done["cost_usd"],
-        )
-
-        tool_calls = step_done.get("tool_calls") or []
-        if not tool_calls:
-            break
-
-        llm_messages.append({"role": "assistant", "content": step_done["content"] or "", "tool_calls": tool_calls})
-        for tc in tool_calls:
-            fn = tc.get("function") or {}
-            tname = fn.get("name", "")
-            targs = fn.get("arguments", "{}")
-            yield {"type": "status", "text": f"Running {tname}..."}
-            t_res = await registry.execute_tool(tname, targs, task_id=task_id, workspace_path=ws_path)
-            total_turn_cost += t_res["extra_cost"]
-            tool_logs.append({"name": tname, "summary": t_res["llm_output"][:220], "raw": t_res["raw_output"][:4000]})
-            if t_res["canvas_update"]:
-                canvas_obj = t_res["canvas_update"]
-            if t_res["requires_approval"]:
-                pending_approval = t_res["requires_approval"]
-            llm_messages.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": tc.get("id", str(uuid.uuid4())),
-                    "content": t_res["llm_output"],
-                }
-            )
-
-        if pending_approval:
-            pause_note = f"\n\nPaused for your approval before running `{pending_approval['command']}`."
-            final_text_parts.append(pause_note)
-            yield {"type": "delta", "content": pause_note}
-            break
-
-    final_text = "".join(final_text_parts).strip() or "Completed."
+    route_label = f"Hermes → {short_model}" + (f" · {cached_pct}% cached" if cached_pct > 0 else "")
     msg_id = str(uuid.uuid4())
-    short_model = last_model.split("/")[-1]
-    route_label = f"{route['tier'].title()} → {short_model} · {last_cached_pct}% cached"
     now_done = datetime.now(timezone.utc).isoformat()
+
+    _record_ledger(
+        user["id"],
+        task_id,
+        gen_id,
+        actual_model,
+        prompt_tokens,
+        cached_tokens,
+        completion_tokens,
+        turn_cost,
+    )
 
     with get_db() as conn:
         conn.execute(
             """
             INSERT INTO messages (
                 id, task_id, role, content, model_used, cost_usd, cached_pct,
-                tool_logs_json, approval_json, git_sha, created_at
-            ) VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?)
+                tool_logs_json, created_at
+            ) VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?)
             """,
             (
                 msg_id,
                 task_id,
                 final_text,
                 short_model,
-                total_turn_cost,
-                last_cached_pct,
+                turn_cost,
+                cached_pct,
                 json.dumps(tool_logs),
-                json.dumps(pending_approval) if pending_approval else None,
-                checkpoint_sha,
                 now_done,
             ),
         )
-        if canvas_obj:
-            conn.execute(
-                "UPDATE tasks SET total_cost_usd = total_cost_usd + ?, route_label = ?, canvas_json = ?, updated_at = ? WHERE id = ?",
-                (total_turn_cost, route_label, json.dumps(canvas_obj), now_done, task_id),
-            )
-        else:
-            conn.execute(
-                "UPDATE tasks SET total_cost_usd = total_cost_usd + ?, route_label = ?, updated_at = ? WHERE id = ?",
-                (total_turn_cost, route_label, now_done, task_id),
-            )
+        conn.execute(
+            "UPDATE tasks SET total_cost_usd = total_cost_usd + ?, route_label = ?, updated_at = ? WHERE id = ?",
+            (turn_cost, route_label, now_done, task_id),
+        )
 
-    asyncio.create_task(
-        _post_turn_housekeeping(user["id"], task_id, task.get("project_id"), user_prompt, final_text)
-    )
-    yield {"type": "done", "message_id": msg_id, "route": route_label, "cost_usd": total_turn_cost}
+    yield {"type": "done", "message_id": msg_id, "route": route_label, "cost_usd": turn_cost}
+
+
+async def run_turn(
+    user: dict[str, Any],
+    task: dict[str, Any],
+    user_prompt: str,
+    model: str = "",
+    attachments: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Non-streaming wrapper around run_turn_stream for POST /messages."""
+    last_done: dict[str, Any] = {"message_id": "", "route": "Hermes", "cost_usd": 0.0}
+    async for ev in run_turn_stream(
+        user=user,
+        task=task,
+        user_prompt=user_prompt,
+        model=model,
+        attachments=attachments,
+    ):
+        if ev.get("type") == "done":
+            last_done = ev
+    return {
+        "message_id": last_done.get("message_id", ""),
+        "route": last_done.get("route", "Hermes"),
+        "cost_usd": last_done.get("cost_usd", 0.0),
+    }

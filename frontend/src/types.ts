@@ -1,5 +1,3 @@
-export type ModeId = "auto" | "local" | "fast" | "frontier" | "reasoning" | "image";
-
 export interface Attachment {
   filename: string;
   kind: "image" | "document";
@@ -10,7 +8,6 @@ export interface User {
   id: string;
   username: string;
   role: string;
-  user_profile?: string;
 }
 
 export interface Project {
@@ -19,7 +16,6 @@ export interface Project {
   repo_url: string;
   workspace_path: string;
   branch: string;
-  shared_memory?: string;
 }
 
 export interface Task {
@@ -29,8 +25,8 @@ export interface Task {
   workspace_path: string;
   total_cost_usd: number;
   route_label: string;
-  compacted_summary: string;
   canvas_json: string;
+  preview_url?: string;
   archived?: number;
   updated_at: string;
 }
@@ -39,13 +35,6 @@ export interface ToolLog {
   name: string;
   summary: string;
   raw: string;
-}
-
-export interface Approval {
-  type: string;
-  command: string;
-  status: "pending" | "approved" | "cancelled";
-  output?: string;
 }
 
 export interface Message {
@@ -57,24 +46,8 @@ export interface Message {
   cost_usd: number;
   cached_pct: number;
   tool_logs_json: string;
-  approval_json: string | null;
   undone: number;
   created_at: string;
-}
-
-export interface MemoryCard {
-  id: string;
-  category: string;
-  content: string;
-  project_id: string | null;
-  confidence?: number;
-}
-
-export interface TokenBreakdown {
-  system: number;
-  memories: number;
-  summary: number;
-  recent: number;
 }
 
 export interface SystemStatus {
@@ -85,13 +58,19 @@ export interface SystemStatus {
     total_usage?: number | null;
   };
   today_spend_usd: number;
+  hermes: {
+    online: boolean;
+    latency_ms: number | null;
+    models: string[];
+    default_model: string;
+    error?: string;
+  };
   m4_mini: {
     online: boolean;
     latency_ms: number | null;
     model: string;
     available_models?: string[];
   };
-  memory_count: number;
 }
 
 export interface SpendAnalytics {
@@ -117,60 +96,22 @@ export interface SpendAnalytics {
   }[];
 }
 
-export interface TierConfig {
-  label: string;
-  primary: string;
-  fallbacks: string[];
-}
-
 export interface AppSettings {
   openrouter_api_key_masked: string;
-  github_token_masked: string;
+  hermes_api_key_masked: string;
+  hermes_url: string;
+  hermes_default_model: string;
+  hindsight_url: string;
+  obsidian_url: string;
   local_url: string;
   local_model: string;
-  embed_model: string;
-  bias: number;
   soft_task_cap_usd: number;
-  tiers: Record<string, TierConfig>;
-  image_director_enabled?: boolean;
   webhook_url?: string;
-  smart_nudge_dismissed: boolean;
   last_catalog_sync: string | null;
-}
-
-export interface McpServer {
-  id: string;
-  name: string;
-  url: string;
-  api_key_masked: string;
-  enabled: boolean;
-  tool_count: number;
-  tools: string[];
-  last_error?: string | null;
 }
 
 export interface Snippet {
   command: string;
   label: string;
   prompt: string;
-}
-
-export interface Automation {
-  id: string;
-  name: string;
-  prompt: string;
-  mode: string;
-  interval_hours: number;
-  enabled: boolean;
-  last_run_at: string | null;
-  last_task_id: string | null;
-}
-
-export interface AgentProfile {
-  id: string;
-  name: string;
-  description: string;
-  mode: string;
-  tool_group: string;
-  system_prompt: string;
 }

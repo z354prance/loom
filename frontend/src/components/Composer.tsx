@@ -1,29 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { AgentProfile, Attachment, ModeId, Snippet } from "../types";
-
-const MODES: { id: ModeId; label: string }[] = [
-  { id: "auto", label: "Auto" },
-  { id: "local", label: "M4 Local $0" },
-  { id: "fast", label: "Fast" },
-  { id: "frontier", label: "Code" },
-  { id: "reasoning", label: "Reason" },
-  { id: "image", label: "Image" }
-];
+import type { Attachment, Snippet } from "../types";
 
 interface Props {
-  mode: ModeId;
-  agentId: string;
-  agents: AgentProfile[];
+  selectedModel: string;
+  availableModels: string[];
   sending: boolean;
-  onModeChange: (m: ModeId) => void;
-  onAgentChange: (id: string) => void;
+  onModelChange: (model: string) => void;
   onSend: (prompt: string, attachments: Attachment[]) => void;
   onStop: () => void;
   onUpload: (file: File) => Promise<Attachment | null>;
 }
 
-export function Composer({ mode, agentId, agents, sending, onModeChange, onAgentChange, onSend, onStop, onUpload }: Props) {
+export function Composer({ selectedModel, availableModels, sending, onModelChange, onSend, onStop, onUpload }: Props) {
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -187,39 +176,25 @@ export function Composer({ mode, agentId, agents, sending, onModeChange, onAgent
               submit();
             }
           }}
-          placeholder="Ask anything, drop files/PDFs, paste screenshots (Ctrl+V), or press Ctrl+K..."
+          placeholder="Message Hermes (has Hindsight memory + Obsidian /vault)..."
           className="w-full bg-transparent text-sm text-[var(--foreground)] placeholder-[var(--placeholder)] resize-none focus:outline-none leading-relaxed"
         />
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
-          <div className="flex items-center gap-1 overflow-x-auto whitespace-nowrap py-0.5">
-            {MODES.map((m) => (
-              <button
-                key={m.id}
-                onClick={() => onModeChange(m.id)}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-                  mode === m.id
-                    ? "bg-[var(--primary)]/15 text-[var(--primary)] border border-[var(--primary)]/35"
-                    : "text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--secondary)]"
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-            {agents.length > 0 && (
-              <select
-                value={agentId}
-                onChange={(e) => onAgentChange(e.target.value)}
-                title="Active Agent Persona"
-                className="ml-1 px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]"
-              >
-                {agents.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-            )}
+          <div className="flex items-center gap-2 min-w-0">
+            <select
+              value={selectedModel}
+              onChange={(e) => onModelChange(e.target.value)}
+              title="Hermes model override"
+              className="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] text-xs font-mono text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)] max-w-[240px]"
+            >
+              <option value="">Hermes Default</option>
+              {availableModels.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="flex items-center gap-2 shrink-0 ml-auto">

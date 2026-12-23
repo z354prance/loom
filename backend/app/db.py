@@ -75,6 +75,7 @@ def init_db() -> None:
                 compacted_summary TEXT NOT NULL DEFAULT '',
                 compacted_up_to_idx INTEGER NOT NULL DEFAULT 0,
                 canvas_json TEXT NOT NULL DEFAULT '{"type":"none"}',
+                preview_url TEXT NOT NULL DEFAULT '',
                 archived INTEGER NOT NULL DEFAULT 0,
                 updated_at TEXT NOT NULL,
                 created_at TEXT NOT NULL,
@@ -149,6 +150,10 @@ def init_db() -> None:
             pass
         try:
             conn.execute("ALTER TABLE projects ADD COLUMN shared_memory TEXT NOT NULL DEFAULT ''")
+        except sqlite3.OperationalError:
+            pass
+        try:
+            conn.execute("ALTER TABLE tasks ADD COLUMN preview_url TEXT NOT NULL DEFAULT ''")
         except sqlite3.OperationalError:
             pass
 
