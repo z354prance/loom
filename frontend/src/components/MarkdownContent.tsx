@@ -64,7 +64,22 @@ function CodeBlock({ className, children }: { className?: string; children: Reac
   );
 }
 
+function transformHermesMedia(md: string): string {
+  return md.replace(
+    /MEDIA:\/opt\/data\/([^\s)'"`]+?\.(?:png|jpe?g|webp|gif|svg))/gi,
+    (_, relPath: string) => {
+      const encoded = relPath
+        .split("/")
+        .filter(Boolean)
+        .map((seg) => encodeURIComponent(seg))
+        .join("/");
+      return `\n\n![Hermes Image](/api/hermes-media/${encoded})\n\n`;
+    }
+  );
+}
+
 export const MarkdownContent = memo(function MarkdownContent({ content }: { content: string }) {
+  const rendered = transformHermesMedia(content);
   return (
     <div className="loom-md text-sm leading-relaxed">
       <ReactMarkdown
@@ -73,6 +88,19 @@ export const MarkdownContent = memo(function MarkdownContent({ content }: { cont
         components={{
           pre({ children }) {
             return <>{children}</>;
+          },
+          img({ src, alt }) {
+            if (!src) return null;
+            return (
+              <a href={src} target="_blank" rel="noreferrer" className="inline-block my-2.5">
+                <img
+                  src={src}
+                  alt={alt || "Hermes Image"}
+                  loading="lazy"
+                  className="rounded-xl border border-[var(--border)] max-h-[480px] w-auto object-contain bg-[var(--background)] hover:border-[var(--primary)]/50 transition-colors"
+                />
+              </a>
+            );
           },
           code({ className, children, ...props }) {
             const isBlock = Boolean(className) || String(children).includes("\n");
@@ -90,7 +118,7 @@ export const MarkdownContent = memo(function MarkdownContent({ content }: { cont
           }
         }}
       >
-        {content}
+        {rendered}
       </ReactMarkdown>
     </div>
   );

@@ -12,6 +12,7 @@ MEDIA_DIR = DATA_DIR / "media"
 BACKUPS_DIR = DATA_DIR / "backups"
 
 STATIC_DIR = Path(os.getenv("LOOM_STATIC_DIR", str(BASE_DIR / "frontend" / "dist")))
+HERMES_DATA_DIR = Path(os.getenv("LOOM_HERMES_DATA_DIR", "/hermes-data"))
 
 DEFAULT_HERMES_URL = os.getenv("LOOM_HERMES_URL", "http://10.0.0.90:8642/v1")
 DEFAULT_HERMES_API_KEY = os.getenv("LOOM_HERMES_API_KEY", "")

@@ -10,11 +10,24 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import auth
-from .config import MEDIA_DIR, STATIC_DIR, ensure_directories
+from .config import HERMES_DATA_DIR, MEDIA_DIR, STATIC_DIR, ensure_directories
 from .db import get_all_settings, get_db, init_db
 from .providers import openrouter
 from .routes import auth_routes, chat_routes, system_routes
 from .services import scheduler
+
+ALLOWED_HERMES_MEDIA_EXTS = {
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp",
+    ".gif",
+    ".svg",
+    ".mp4",
+    ".webm",
+    ".mp3",
+    ".wav",
+}
 
 
 async def _nightly_catalog_loop() -> None:
@@ -61,6 +74,20 @@ app.include_router(system_routes.router)
 def serve_media(filename: str, user: dict = Depends(auth.get_current_user)):
     target = (MEDIA_DIR / filename).resolve()
     if target.parent != MEDIA_DIR.resolve() or not target.exists():
+        return JSONResponse({"detail": "Not found"}, status_code=404)
+    return FileResponse(str(target))
+
+
+@app.get("/api/hermes-media/{rel_path:path}")
+def serve_hermes_media(rel_path: str, user: dict = Depends(auth.get_current_user)):
+    """Serve read-only media files emitted by Hermes under MEDIA:/opt/data/..."""
+    base = HERMES_DATA_DIR.resolve()
+    target = (base / rel_path.lstrip("/")).resolve()
+    if (
+        base not in target.parents
+        or target.suffix.lower() not in ALLOWED_HERMES_MEDIA_EXTS
+        or not target.is_file()
+    ):
         return JSONResponse({"detail": "Not found"}, status_code=404)
     return FileResponse(str(target))
 
