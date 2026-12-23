@@ -121,16 +121,24 @@ async def chat_completion_stream(
                     chunk = json.loads(raw)
                 except json.JSONDecodeError:
                     continue
+                if not isinstance(chunk, dict):
+                    continue
+                if chunk.get("error"):
+                    err = chunk["error"]
+                    err_msg = err.get("message") if isinstance(err, dict) else str(err)
+                    raise RuntimeError(f"Hermes error: {err_msg}")
                 if chunk.get("id"):
                     gen_id = str(chunk["id"])
                 if chunk.get("model"):
                     actual_model = str(chunk["model"])
-                if chunk.get("usage"):
+                if isinstance(chunk.get("usage"), dict):
                     usage = chunk["usage"]
-                choices = chunk.get("choices") or []
-                if not choices:
+                choices = chunk.get("choices")
+                if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
                     continue
-                delta = choices[0].get("delta") or {}
+                delta = choices[0].get("delta")
+                if not isinstance(delta, dict):
+                    continue
                 reasoning_delta = delta.get("reasoning_content")
                 if reasoning_delta:
                     thinking_parts.append(str(reasoning_delta))
@@ -141,7 +149,8 @@ async def chat_completion_stream(
                     yield {"type": "delta", "content": str(text_delta)}
 
     prompt_toks = int(usage.get("prompt_tokens") or 0)
-    cached_toks = int((usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0)
+    details = usage.get("prompt_tokens_details")
+    cached_toks = int(details.get("cached_tokens") or 0) if isinstance(details, dict) else 0
     comp_toks = int(usage.get("completion_tokens") or 0)
     cost_usd = float(usage.get("cost") or 0.0)
     cached_pct = int((cached_toks / prompt_toks) * 100) if prompt_toks > 0 else 0
