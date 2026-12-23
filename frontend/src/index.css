@@ -228,6 +228,77 @@ html, body, #root {
   animation: core-pulse 0.85s ease-in-out infinite;
 }
 
+/* Expressive winged-helmet Hermes SVG animations */
+@keyframes hermes-wing-l {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-10deg); }
+}
+
+@keyframes hermes-wing-r {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(10deg); }
+}
+
+@keyframes hermes-wing-l-soft {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-5deg); }
+}
+
+@keyframes hermes-wing-r-soft {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(5deg); }
+}
+
+@keyframes hermes-eye-look {
+  0%, 100% { transform: translate(0px, 0px); }
+  30% { transform: translate(2.5px, -1.5px); }
+  65% { transform: translate(-2px, -1px); }
+}
+
+@keyframes hermes-orb-pulse {
+  0%, 100% { transform: scale(1); opacity: 0.9; }
+  50% { transform: scale(1.35); opacity: 1; }
+}
+
+@keyframes hermes-talk {
+  0%, 100% { transform: scaleY(0.55); }
+  50% { transform: scaleY(1.15); }
+}
+
+.hermes-wing-l-fast {
+  transform-origin: 27px 46px;
+  animation: hermes-wing-l 0.52s ease-in-out infinite;
+}
+
+.hermes-wing-r-fast {
+  transform-origin: 69px 46px;
+  animation: hermes-wing-r 0.52s ease-in-out infinite;
+}
+
+.hermes-wing-l-soft {
+  transform-origin: 27px 46px;
+  animation: hermes-wing-l-soft 1.2s ease-in-out infinite;
+}
+
+.hermes-wing-r-soft {
+  transform-origin: 69px 46px;
+  animation: hermes-wing-r-soft 1.2s ease-in-out infinite;
+}
+
+.hermes-eye-look {
+  animation: hermes-eye-look 2.4s ease-in-out infinite;
+}
+
+.hermes-orb-pulse {
+  transform-origin: 48px 14px;
+  animation: hermes-orb-pulse 0.95s ease-in-out infinite;
+}
+
+.hermes-talk {
+  transform-origin: 48px 64px;
+  animation: hermes-talk 0.42s ease-in-out infinite;
+}
+
 
 
 
