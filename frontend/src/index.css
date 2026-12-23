@@ -299,6 +299,90 @@ html, body, #root {
   animation: hermes-talk 0.42s ease-in-out infinite;
 }
 
+/* Organic character micro-animations (inside SVG, outer badge stays steady) */
+@keyframes hermes-breathe {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-1.3px); }
+}
+
+@keyframes hermes-ponder {
+  0%, 22%, 100% { transform: translate(0px, 0px); }
+  45%, 72% { transform: translate(-3px, -0.5px); }
+}
+
+@keyframes hermes-talk-bob {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-1.8px); }
+}
+
+@keyframes hermes-work-nod {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(1px); }
+}
+
+@keyframes hermes-sigh {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(1.2px); }
+}
+
+@keyframes hermes-sparkle {
+  0%, 100% { transform: scale(0.75) rotate(-10deg); opacity: 0.65; }
+  50% { transform: scale(1.15) rotate(12deg); opacity: 1; }
+}
+
+@keyframes hermes-thought-dot {
+  0%, 100% { opacity: 0.2; transform: translateY(1px); }
+  45% { opacity: 1; transform: translateY(-1.5px); }
+}
+
+@keyframes hermes-orb-glow {
+  0%, 100% { transform: scale(0.9); opacity: 0.2; }
+  50% { transform: scale(1.25); opacity: 0.48; }
+}
+
+.hermes-breathe {
+  animation: hermes-breathe 3.2s ease-in-out infinite;
+}
+
+.hermes-ponder {
+  animation: hermes-ponder 3.8s ease-in-out infinite;
+}
+
+.hermes-talk-bob {
+  animation: hermes-talk-bob 1.1s ease-in-out infinite;
+}
+
+.hermes-work-nod {
+  animation: hermes-work-nod 1.4s ease-in-out infinite;
+}
+
+.hermes-sigh {
+  animation: hermes-sigh 2.8s ease-in-out infinite;
+}
+
+.hermes-sparkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: hermes-sparkle 1.8s ease-in-out infinite;
+}
+
+.hermes-thought-1 {
+  animation: hermes-thought-dot 1.8s ease-in-out infinite;
+}
+
+.hermes-thought-2 {
+  animation: hermes-thought-dot 1.8s ease-in-out 0.28s infinite;
+}
+
+.hermes-thought-3 {
+  animation: hermes-thought-dot 1.8s ease-in-out 0.56s infinite;
+}
+
+.hermes-orb-glow {
+  transform-origin: 48px 14px;
+  animation: hermes-orb-glow 1.6s ease-in-out infinite;
+}
+
 
 
 
