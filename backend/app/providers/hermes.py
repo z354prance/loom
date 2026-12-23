@@ -83,6 +83,8 @@ async def chat_completion_stream(
 
     content_parts: list[str] = []
     thinking_parts: list[str] = []
+    tool_names: list[str] = []
+    seen_tool_calls: set[str] = set()
     usage: dict[str, Any] = {}
     gen_id = ""
 
@@ -143,6 +145,20 @@ async def chat_completion_stream(
                 if reasoning_delta:
                     thinking_parts.append(str(reasoning_delta))
                     yield {"type": "thinking", "content": str(reasoning_delta)}
+                tc_list = delta.get("tool_calls")
+                if isinstance(tc_list, list):
+                    for tc in tc_list:
+                        if not isinstance(tc, dict):
+                            continue
+                        fn = tc.get("function")
+                        fn_name = fn.get("name") if isinstance(fn, dict) else None
+                        tc_key = str(tc.get("id") or tc.get("index") or fn_name or "")
+                        if fn_name and tc_key not in seen_tool_calls:
+                            seen_tool_calls.add(tc_key)
+                            clean_name = str(fn_name).strip()
+                            if clean_name:
+                                tool_names.append(clean_name)
+                                yield {"type": "tool", "name": clean_name}
                 text_delta = delta.get("content")
                 if text_delta:
                     content_parts.append(str(text_delta))
@@ -161,6 +177,7 @@ async def chat_completion_stream(
         "model": actual_model,
         "content": "".join(content_parts),
         "thinking": "".join(thinking_parts),
+        "tools": tool_names,
         "prompt_tokens": prompt_toks,
         "cached_tokens": cached_toks,
         "completion_tokens": comp_toks,

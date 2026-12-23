@@ -8,6 +8,7 @@ interface Props {
   sending: boolean;
   streamingText: string;
   streamingThinking?: string;
+  streamingTools?: string[];
   streamingModel: string;
   streamingStatus: string;
   onStarterPrompt: (prompt: string) => void;
@@ -30,6 +31,7 @@ export function ChatStream({
   sending,
   streamingText,
   streamingThinking,
+  streamingTools = [],
   streamingModel,
   streamingStatus,
   onStarterPrompt,
@@ -82,7 +84,7 @@ export function ChatStream({
     if (isNearBottomRef.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [sending, streamingText, streamingThinking]);
+  }, [sending, streamingText, streamingThinking, streamingTools.length]);
 
   if (messages.length === 0) {
     return (
@@ -163,35 +165,45 @@ export function ChatStream({
             </div>
 
             <div className="ml-5 pl-4 hermes-rail space-y-3">
-              {toolLogs.map((log, i) => {
-                const body = log.raw || log.summary || "";
-                const isThinking = log.name === "thinking";
-                if (isThinking) {
-                  return (
-                    <details key={i} className="group text-[11px] font-mono">
-                      <summary className="list-none cursor-pointer inline-flex items-center gap-1.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)] select-none transition-colors [&::-webkit-details-marker]:hidden">
-                        <span className="text-[var(--primary)]/80 inline-block transition-transform group-open:rotate-90">▸</span>
-                        <span>Thinking</span>
-                        <span className="text-[var(--muted-foreground)]/70">· ~{approxTokens(body)} tok</span>
-                      </summary>
-                      <pre className="mt-1.5 max-h-56 overflow-y-auto pl-3 ml-1.5 border-l border-[var(--border)] text-[11px] font-mono text-[var(--muted-foreground)] whitespace-pre-wrap leading-relaxed">
-                        {body}
-                      </pre>
-                    </details>
-                  );
-                }
+              {(() => {
+                const callTools = toolLogs.filter((l) => l.name !== "thinking");
+                const thinkingLogs = toolLogs.filter((l) => l.name === "thinking");
                 return (
-                  <details key={i} className="group text-[11px] font-mono">
-                    <summary className="list-none cursor-pointer inline-flex items-center gap-1.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)] select-none transition-colors [&::-webkit-details-marker]:hidden">
-                      <span className="text-[var(--primary)]/80 inline-block transition-transform group-open:rotate-90">▸</span>
-                      <span>{log.name}</span>
-                    </summary>
-                    <pre className="mt-1.5 max-h-56 overflow-y-auto pl-3 ml-1.5 border-l border-[var(--border)] text-[11px] font-mono text-[var(--muted-foreground)] whitespace-pre-wrap leading-relaxed">
-                      {body}
-                    </pre>
-                  </details>
+                  <div className="space-y-1.5">
+                    {callTools.length > 0 && (
+                      <details className="group text-[11px] font-mono">
+                        <summary className="list-none cursor-pointer inline-flex items-center gap-1.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)] select-none transition-colors [&::-webkit-details-marker]:hidden">
+                          <span className="text-[var(--primary)]/80 inline-block transition-transform group-open:rotate-90">▸</span>
+                          <span>Tool calls ({callTools.length})</span>
+                        </summary>
+                        <div className="mt-1 pl-3 ml-1.5 border-l border-[var(--border)] space-y-0.5 text-[11px] text-[var(--muted-foreground)]">
+                          {callTools.map((log, i) => (
+                            <div key={i} className="flex items-center gap-1.5">
+                              <span className="text-[var(--primary)] text-[9px]">●</span>
+                              <span className="truncate">{log.name}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    )}
+                    {thinkingLogs.map((log, i) => {
+                      const body = log.raw || log.summary || "";
+                      return (
+                        <details key={i} className="group text-[11px] font-mono">
+                          <summary className="list-none cursor-pointer inline-flex items-center gap-1.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)] select-none transition-colors [&::-webkit-details-marker]:hidden">
+                            <span className="text-[var(--primary)]/80 inline-block transition-transform group-open:rotate-90">▸</span>
+                            <span>Thinking</span>
+                            <span className="text-[var(--muted-foreground)]/70">· ~{approxTokens(body)} tok</span>
+                          </summary>
+                          <pre className="mt-1.5 max-h-56 overflow-y-auto pl-3 ml-1.5 border-l border-[var(--border)] text-[11px] font-mono text-[var(--muted-foreground)] whitespace-pre-wrap leading-relaxed">
+                            {body}
+                          </pre>
+                        </details>
+                      );
+                    })}
+                  </div>
                 );
-              })}
+              })()}
 
               <MarkdownContent content={msg.content} />
 
@@ -228,6 +240,22 @@ export function ChatStream({
             </div>
           </div>
           <div className="ml-5 pl-4 hermes-rail space-y-2.5">
+            {streamingTools.length > 0 && (
+              <details open className="group text-[11px] font-mono">
+                <summary className="list-none cursor-pointer inline-flex items-center gap-1.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)] select-none transition-colors [&::-webkit-details-marker]:hidden">
+                  <span className="text-[var(--primary)]/80 inline-block transition-transform group-open:rotate-90">▸</span>
+                  <span>Tool calls ({streamingTools.length})</span>
+                </summary>
+                <div className="mt-1 pl-3 ml-1.5 border-l border-[var(--border)] space-y-0.5 text-[11px] text-[var(--muted-foreground)]">
+                  {streamingTools.map((t, i) => (
+                    <div key={i} className="flex items-center gap-1.5">
+                      <span className="text-[var(--primary)] text-[9px] animate-pulse">●</span>
+                      <span className="truncate">{t}</span>
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
             {streamingThinking && (
               <details className="group text-[11px] font-mono">
                 <summary className="list-none cursor-pointer inline-flex items-center gap-1.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)] select-none transition-colors [&::-webkit-details-marker]:hidden">
@@ -242,6 +270,16 @@ export function ChatStream({
                   {streamingThinking}
                 </pre>
               </details>
+            )}
+            {!streamingText && !streamingThinking && streamingTools.length === 0 && (
+              <div className="inline-flex items-center gap-2 text-xs font-mono text-[var(--muted-foreground)] py-0.5">
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--primary)] animate-pulse" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--primary)]/70 animate-pulse [animation-delay:150ms]" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--primary)]/45 animate-pulse [animation-delay:300ms]" />
+                </span>
+                <span>{streamingStatus || "Hermes is working…"}</span>
+              </div>
             )}
             {streamingText && (
               <div>

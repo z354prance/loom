@@ -253,6 +253,7 @@ async def run_turn_stream(
 
     content_parts: list[str] = []
     thinking_parts: list[str] = []
+    tool_names: list[str] = []
     done_ev: dict[str, Any] | None = None
 
     async for ev in hermes.chat_completion_stream(
@@ -266,6 +267,11 @@ async def run_turn_stream(
         elif ev_type == "thinking":
             thinking_parts.append(ev.get("content", ""))
             yield {"type": "thinking", "content": ev.get("content", "")}
+        elif ev_type == "tool":
+            tname = str(ev.get("name") or "").strip()
+            if tname:
+                tool_names.append(tname)
+                yield {"type": "tool", "name": tname}
         elif ev_type == "delta":
             content_parts.append(ev.get("content", ""))
             yield {"type": "delta", "content": ev.get("content", "")}
@@ -305,6 +311,9 @@ async def run_turn_stream(
                 )
 
     tool_logs: list[dict[str, str]] = []
+    final_tools = (done_ev.get("tools") if done_ev else None) or tool_names
+    for tname in final_tools:
+        tool_logs.append({"name": str(tname), "summary": "", "raw": ""})
     if thinking_text:
         tool_logs.append({"name": "thinking", "summary": thinking_text[:220], "raw": thinking_text[:8000]})
 

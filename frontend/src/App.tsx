@@ -19,6 +19,7 @@ export default function App() {
   });
   const abortRef = useRef<AbortController | null>(null);
   const deltaBufRef = useRef("");
+  const displayedLenRef = useRef(0);
   const thinkingBufRef = useRef("");
   const rafRef = useRef<number | null>(null);
   const [status, setStatus] = useState<SystemStatus | null>(null);
@@ -29,6 +30,7 @@ export default function App() {
   const [sending, setSending] = useState(false);
   const [streamingText, setStreamingText] = useState("");
   const [streamingThinking, setStreamingThinking] = useState("");
+  const [streamingTools, setStreamingTools] = useState<string[]>([]);
   const [streamingModel, setStreamingModel] = useState("");
   const [streamingStatus, setStreamingStatus] = useState("");
 
@@ -186,19 +188,32 @@ export default function App() {
     if (!activeTaskId) return;
     setSending(true);
     deltaBufRef.current = "";
+    displayedLenRef.current = 0;
     thinkingBufRef.current = "";
     setStreamingText("");
     setStreamingThinking("");
+    setStreamingTools([]);
     setStreamingModel(status?.hermes.default_model || "Hermes");
     setStreamingStatus("Connecting to Hermes...");
 
+    const tick = () => {
+      rafRef.current = null;
+      const targetLen = deltaBufRef.current.length;
+      if (displayedLenRef.current < targetLen) {
+        const remaining = targetLen - displayedLenRef.current;
+        const step = Math.max(4, Math.ceil(remaining / 5));
+        displayedLenRef.current = Math.min(targetLen, displayedLenRef.current + step);
+        setStreamingText(deltaBufRef.current.slice(0, displayedLenRef.current));
+      }
+      setStreamingThinking(thinkingBufRef.current);
+      if (displayedLenRef.current < deltaBufRef.current.length) {
+        rafRef.current = window.requestAnimationFrame(tick);
+      }
+    };
+
     const scheduleFlush = () => {
       if (rafRef.current !== null) return;
-      rafRef.current = window.requestAnimationFrame(() => {
-        rafRef.current = null;
-        setStreamingText(deltaBufRef.current);
-        setStreamingThinking(thinkingBufRef.current);
-      });
+      rafRef.current = window.requestAnimationFrame(tick);
     };
 
     const attSuffix = attachments.length > 0 ? `\n\n[Attached: ${attachments.map((a) => a.filename).join(", ")}]` : "";
@@ -217,6 +232,7 @@ export default function App() {
     setMessages((prev) => [...prev, optimistic]);
     const controller = new AbortController();
     abortRef.current = controller;
+    let streamSucceeded = false;
     try {
       await api.streamMessage(
         activeTaskId,
@@ -229,6 +245,8 @@ export default function App() {
           } else if (ev.type === "route") {
             setStreamingModel(ev.model || "Hermes");
             setStreamingStatus("");
+          } else if (ev.type === "tool" && ev.name) {
+            setStreamingTools((prev) => (prev.includes(ev.name) ? prev : [...prev, ev.name]));
           } else if (ev.type === "thinking") {
             thinkingBufRef.current += ev.content || "";
             scheduleFlush();
@@ -241,7 +259,28 @@ export default function App() {
         },
         controller.signal
       );
-      await Promise.all([loadTaskDetail(activeTaskId), refreshStatus()]);
+      streamSucceeded = true;
+      const [detail] = await Promise.all([
+        api.getTaskDetail(activeTaskId),
+        refreshStatus()
+      ]);
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      deltaBufRef.current = "";
+      displayedLenRef.current = 0;
+      thinkingBufRef.current = "";
+      // Single batched React transition: final message replaces streaming message with zero flash
+      setMessages(detail.messages);
+      setTasks((prev) => prev.map((t) => (t.id === activeTaskId ? detail.task : t)));
+      if (detail.task.preview_url) setCanvasOpen(true);
+      setSending(false);
+      setStreamingText("");
+      setStreamingThinking("");
+      setStreamingTools([]);
+      setStreamingStatus("");
+
       for (const ms of [3500, 12000]) {
         window.setTimeout(() => {
           loadTaskDetail(activeTaskId).catch(() => {});
@@ -259,13 +298,17 @@ export default function App() {
         window.cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
       }
-      deltaBufRef.current = "";
-      thinkingBufRef.current = "";
       abortRef.current = null;
-      setSending(false);
-      setStreamingText("");
-      setStreamingThinking("");
-      setStreamingStatus("");
+      if (!streamSucceeded) {
+        deltaBufRef.current = "";
+        displayedLenRef.current = 0;
+        thinkingBufRef.current = "";
+        setSending(false);
+        setStreamingText("");
+        setStreamingThinking("");
+        setStreamingTools([]);
+        setStreamingStatus("");
+      }
     }
   }
 
@@ -380,6 +423,7 @@ export default function App() {
             sending={sending}
             streamingText={streamingText}
             streamingThinking={streamingThinking}
+            streamingTools={streamingTools}
             streamingModel={streamingModel}
             streamingStatus={streamingStatus}
             onStarterPrompt={handleSend}
