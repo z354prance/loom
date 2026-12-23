@@ -48,8 +48,9 @@ def _mask_key(val: str) -> str:
 
 @router.get("/status")
 async def system_status(user: dict = Depends(auth.get_current_user)):
-    credits, hermes_status, m4 = await asyncio.gather(
+    credits, key_usage, hermes_status, m4 = await asyncio.gather(
         openrouter.fetch_credits(),
+        openrouter.fetch_key_usage(),
         hermes.check_health(),
         local_m4.check_health(),
     )
@@ -61,9 +62,13 @@ async def system_status(user: dict = Depends(auth.get_current_user)):
             (user["id"], f"{today_prefix}%"),
         ).fetchone()
 
+    local_today_spend = float(today_row["spend"] if today_row else 0.0)
+    or_daily = float(key_usage.get("usage_daily") or 0.0)
+    today_spend_usd = round(max(local_today_spend, or_daily), 4)
+
     return {
         "credits": credits,
-        "today_spend_usd": round(float(today_row["spend"] if today_row else 0.0), 4),
+        "today_spend_usd": today_spend_usd,
         "hermes": hermes_status,
         "m4_mini": m4,
     }

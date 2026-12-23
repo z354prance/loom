@@ -92,6 +92,7 @@ class ThinLoomSmokeTests(unittest.TestCase):
         # Status endpoint returns hermes, credits, and m4_mini keys
         with (
             patch("app.providers.openrouter.fetch_credits", new=AsyncMock(return_value={"configured": True, "remaining_usd": 12.34, "total_usage": 1.0})),
+            patch("app.providers.openrouter.fetch_key_usage", new=AsyncMock(return_value={"configured": True, "usage": 1.0, "usage_daily": 0.05})),
             patch("app.providers.hermes.check_health", new=AsyncMock(return_value={"online": True, "latency_ms": 12, "models": ["deepseek/deepseek-v4-pro"], "default_model": "deepseek/deepseek-v4-pro"})),
             patch("app.providers.local_m4.check_health", new=AsyncMock(return_value={"online": True, "latency_ms": 8, "model": "qwen3.5:9b"})),
         ):
@@ -127,6 +128,7 @@ class ThinLoomSmokeTests(unittest.TestCase):
         with (
             patch("app.providers.hermes.chat_completion_stream", side_effect=_mock_hermes_stream),
             patch("app.providers.openrouter.fetch_credits", new=AsyncMock(return_value={"configured": True, "remaining_usd": 12.34, "total_usage": 1.0})),
+            patch("app.providers.openrouter.fetch_key_usage", new=AsyncMock(return_value={"configured": True, "usage": 1.0, "usage_daily": 0.05})),
         ):
             r = self.client.post(
                 f"/api/tasks/{task_id}/stream",

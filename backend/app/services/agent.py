@@ -153,21 +153,48 @@ def _record_ledger(
     return ledger_id
 
 
+async def _snapshot_openrouter_usage() -> tuple[str, float] | None:
+    """Snapshot live OpenRouter spend using /api/v1/key first, then /api/v1/credits."""
+    try:
+        key_usage = await openrouter.fetch_key_usage()
+        if isinstance(key_usage.get("usage"), (int, float)):
+            return ("key", float(key_usage["usage"]))
+    except Exception:
+        pass
+    try:
+        credits = await openrouter.fetch_credits()
+        if isinstance(credits.get("total_usage"), (int, float)):
+            return ("credits", float(credits["total_usage"]))
+    except Exception:
+        pass
+    return None
+
+
+async def _fetch_usage_value(source: str) -> float | None:
+    if source == "key":
+        data = await openrouter.fetch_key_usage()
+        val = data.get("usage")
+    else:
+        data = await openrouter.fetch_credits()
+        val = data.get("total_usage")
+    return float(val) if isinstance(val, (int, float)) else None
+
+
 async def _reconcile_openrouter_cost(
     task_id: str,
     msg_id: str,
     ledger_id: str,
+    source: str,
     usage_before: float,
 ) -> None:
-    """Re-check OpenRouter /credits after a short delay so settled spend replaces $0.0000."""
-    for delay in (3.0, 4.0):
+    """Re-check OpenRouter usage after delays so settled spend replaces $0.0000."""
+    for delay in (2.0, 5.0, 10.0, 20.0):
         await asyncio.sleep(delay)
         try:
-            credits_after = await openrouter.fetch_credits()
-            total_after = credits_after.get("total_usage")
-            if not isinstance(total_after, (int, float)):
+            total_after = await _fetch_usage_value(source)
+            if total_after is None:
                 continue
-            delta = round(float(total_after) - usage_before, 6)
+            delta = round(total_after - usage_before, 6)
             if delta > 0.0:
                 with get_db() as conn:
                     conn.execute(
@@ -220,13 +247,7 @@ async def run_turn_stream(
                 (new_title, now, task_id),
             )
 
-    usage_before: float | None = None
-    try:
-        credits_before = await openrouter.fetch_credits()
-        if isinstance(credits_before.get("total_usage"), (int, float)):
-            usage_before = float(credits_before["total_usage"])
-    except Exception:
-        usage_before = None
+    usage_snapshot = await _snapshot_openrouter_usage()
 
     yield {"type": "status", "text": "Connecting to Hermes..."}
 
@@ -262,11 +283,12 @@ async def run_turn_stream(
     gen_id = str((done_ev or {}).get("generation_id") or "")
     turn_cost = float((done_ev or {}).get("cost_usd") or 0.0)
 
-    if turn_cost <= 0.0 and usage_before is not None:
+    if turn_cost <= 0.0 and usage_snapshot is not None:
+        source, usage_before = usage_snapshot
         try:
-            credits_after = await openrouter.fetch_credits()
-            if isinstance(credits_after.get("total_usage"), (int, float)):
-                delta = float(credits_after["total_usage"]) - usage_before
+            total_after = await _fetch_usage_value(source)
+            if total_after is not None:
+                delta = total_after - usage_before
                 if delta > 0.0:
                     turn_cost = round(delta, 6)
         except Exception:
@@ -325,9 +347,10 @@ async def run_turn_stream(
             (turn_cost, route_label, now_done, task_id),
         )
 
-    if turn_cost <= 0.0 and usage_before is not None:
+    if turn_cost <= 0.0 and usage_snapshot is not None:
+        source, usage_before = usage_snapshot
         asyncio.create_task(
-            _reconcile_openrouter_cost(task_id, msg_id, ledger_id, usage_before)
+            _reconcile_openrouter_cost(task_id, msg_id, ledger_id, source, usage_before)
         )
 
     yield {"type": "done", "message_id": msg_id, "route": route_label, "cost_usd": turn_cost}

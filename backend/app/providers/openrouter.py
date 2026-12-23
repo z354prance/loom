@@ -43,6 +43,30 @@ async def fetch_credits() -> dict[str, Any]:
         return {"configured": True, "remaining_usd": None, "error": str(exc)}
 
 
+async def fetch_key_usage() -> dict[str, Any]:
+    """Query OpenRouter /api/v1/key for live per-key usage and daily spend."""
+    settings = get_all_settings()
+    api_key = settings.get("openrouter_api_key", "").strip()
+    if not api_key:
+        return {"configured": False, "usage": None, "usage_daily": None}
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            resp = await client.get(f"{OPENROUTER_BASE}/key", headers=_headers(api_key))
+            if resp.status_code == 404:
+                resp = await client.get(f"{OPENROUTER_BASE}/auth/key", headers=_headers(api_key))
+            resp.raise_for_status()
+            data = resp.json().get("data", {})
+            return {
+                "configured": True,
+                "usage": round(float(data.get("usage") or 0.0), 6),
+                "usage_daily": round(float(data.get("usage_daily") or 0.0), 6),
+                "usage_weekly": round(float(data.get("usage_weekly") or 0.0), 6),
+                "usage_monthly": round(float(data.get("usage_monthly") or 0.0), 6),
+            }
+    except Exception as exc:
+        return {"configured": True, "usage": None, "usage_daily": None, "error": str(exc)}
+
+
 async def sync_model_catalog() -> dict[str, Any]:
     """Fetch OpenRouter /api/v1/models and store pricing/capabilities in SQLite."""
     async with httpx.AsyncClient(timeout=15.0) as client:
