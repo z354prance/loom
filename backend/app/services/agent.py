@@ -188,7 +188,7 @@ async def _reconcile_openrouter_cost(
     usage_before: float,
 ) -> None:
     """Re-check OpenRouter usage after delays so settled spend replaces $0.0000."""
-    for delay in (2.0, 5.0, 10.0, 20.0):
+    for delay in (1.5, 3.0, 6.0, 12.0):
         await asyncio.sleep(delay)
         try:
             total_after = await _fetch_usage_value(source)
@@ -291,14 +291,18 @@ async def run_turn_stream(
 
     if turn_cost <= 0.0 and usage_snapshot is not None:
         source, usage_before = usage_snapshot
-        try:
-            total_after = await _fetch_usage_value(source)
-            if total_after is not None:
-                delta = total_after - usage_before
-                if delta > 0.0:
-                    turn_cost = round(delta, 6)
-        except Exception:
-            pass
+        for pause in (0.0, 0.8):
+            if pause > 0:
+                await asyncio.sleep(pause)
+            try:
+                total_after = await _fetch_usage_value(source)
+                if total_after is not None:
+                    delta = total_after - usage_before
+                    if delta > 0.0:
+                        turn_cost = round(delta, 6)
+                        break
+            except Exception:
+                pass
 
     if turn_cost <= 0.0:
         turn_cost = round(_estimate_cost_from_catalog(actual_model, prompt_tokens, completion_tokens), 6)

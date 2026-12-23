@@ -281,7 +281,7 @@ export default function App() {
       setStreamingTools([]);
       setStreamingStatus("");
 
-      for (const ms of [3500, 12000]) {
+      for (const ms of [2000, 5500, 12000]) {
         window.setTimeout(() => {
           loadTaskDetail(activeTaskId).catch(() => {});
           refreshStatus();

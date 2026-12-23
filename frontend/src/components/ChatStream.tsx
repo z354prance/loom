@@ -145,6 +145,8 @@ export function ChatStream({
         }
 
         const isFree = msg.cost_usd === 0;
+        const createdMs = Date.parse(msg.created_at || "");
+        const isSettling = isFree && Number.isFinite(createdMs) && Date.now() - createdMs < 15000;
         let toolLogs: ToolLog[] = [];
         try {
           toolLogs = JSON.parse(msg.tool_logs_json || "[]");
@@ -159,7 +161,7 @@ export function ChatStream({
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <span className="font-semibold font-mono text-[var(--foreground)]">{msg.model_used || "Hermes"}</span>
                 <span className={`px-2 py-0.5 rounded-md font-mono text-[11px] border ${isFree ? "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]" : "border-[var(--primary)]/30 bg-[var(--primary)]/10 text-[var(--primary)]"}`}>
-                  ${msg.cost_usd.toFixed(4)}{msg.cached_pct > 0 ? ` · ${msg.cached_pct}% cached` : ""}
+                  {isSettling ? "settling…" : `$${msg.cost_usd.toFixed(4)}`}{msg.cached_pct > 0 ? ` · ${msg.cached_pct}% cached` : ""}
                 </span>
               </div>
             </div>
