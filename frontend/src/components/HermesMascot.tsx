@@ -1,29 +1,42 @@
 import { useId, useState } from "react";
 
+export type MascotMood =
+  | "idle"
+  | "thinking"
+  | "working"
+  | "streaming"
+  | "happy"
+  | "oops";
+
 interface Props {
   size?: "sm" | "md" | "lg";
-  mood?: "idle" | "thinking" | "streaming";
+  mood?: MascotMood;
 }
 
 export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
   const isLg = size === "lg";
   const isMd = size === "md";
   const px = isLg ? 92 : isMd ? 42 : 34;
-  const active = mood === "thinking" || mood === "streaming";
+  const active =
+    mood === "thinking" || mood === "working" || mood === "streaming";
   const [hovered, setHovered] = useState(false);
 
   const rawId = useId();
   const glowId = `hermesGlow-${rawId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
-  const isHappy = mood === "streaming" || (mood === "idle" && hovered);
-  const wingLClass = isHappy ? "hermes-wing-l-soft" : "";
-  const wingRClass = isHappy ? "hermes-wing-r-soft" : "";
+  // Hovering an idle mascot makes it smile warmly at the user
+  const face: MascotMood = mood === "idle" && hovered ? "happy" : mood;
+
+  const wingLTransform =
+    face === "working" ? "rotate(4 27 46)" : undefined;
+  const wingRTransform =
+    face === "working" ? "rotate(-4 69 46)" : undefined;
 
   const wrapClass = isLg
     ? "relative inline-flex items-center justify-center mascot-float select-none shrink-0 drop-shadow-[0_6px_18px_rgba(245,158,11,0.28)]"
-    : `relative inline-flex items-center justify-center rounded-xl bg-[#141222] border hover:border-amber-400/70 hover:scale-105 transition-transform p-0.5 select-none shrink-0 ${
+    : `relative inline-flex items-center justify-center rounded-xl bg-[#141222] border hover:border-amber-400/70 transition-colors p-0.5 select-none shrink-0 ${
         active
-          ? "border-amber-400/55 shadow-[0_0_14px_rgba(245,158,11,0.24)]"
+          ? "border-amber-400/55 shadow-[0_0_14px_rgba(245,158,11,0.22)]"
           : "border-amber-500/30 shadow-[0_2px_10px_rgba(245,158,11,0.14)]"
       }`;
 
@@ -48,7 +61,7 @@ export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
 
         {/* Left wing */}
         <path
-          className={wingLClass}
+          transform={wingLTransform}
           d="M27 49C18 44 12 37 11 29C17 31 23 35 28 40C20 39 14 41 11 45C16 46 21 48 26 51Z"
           fill="#F59E0B"
           stroke="#FDE68A"
@@ -57,7 +70,7 @@ export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
         />
         {/* Right wing */}
         <path
-          className={wingRClass}
+          transform={wingRTransform}
           d="M69 49C78 44 84 37 85 29C79 31 73 35 68 40C76 39 82 41 85 45C80 46 75 48 70 51Z"
           fill="#F59E0B"
           stroke="#FDE68A"
@@ -72,13 +85,10 @@ export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
           strokeWidth="3.5"
           strokeLinecap="round"
         />
-        <circle
-          cx="48"
-          cy="14"
-          r="2.8"
-          fill="#FEF08A"
-          className={active ? "hermes-orb-pulse" : ""}
-        />
+        {(face === "thinking" || face === "working") && (
+          <circle cx="48" cy="14" r="5.6" fill="#FDE047" opacity="0.26" />
+        )}
+        <circle cx="48" cy="14" r="2.8" fill="#FEF08A" />
 
         {/* Cute rounded body/helmet */}
         <rect
@@ -113,36 +123,119 @@ export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
           strokeOpacity="0.7"
         />
 
-        {/* Warm cheek blush when happy or streaming */}
-        {isHappy && (
+        {/* Warm cheek blush for warm/joyful moods */}
+        {(face === "streaming" || face === "happy") && (
           <>
-            <ellipse cx="37.5" cy="53" rx="2.6" ry="1.4" fill="#F59E0B" opacity="0.45" />
-            <ellipse cx="58.5" cy="53" rx="2.6" ry="1.4" fill="#F59E0B" opacity="0.45" />
+            <ellipse cx="37.5" cy="53.2" rx="2.7" ry="1.4" fill="#F59E0B" opacity="0.48" />
+            <ellipse cx="58.5" cy="53.2" rx="2.7" ry="1.4" fill="#F59E0B" opacity="0.48" />
           </>
         )}
 
-        {/* Eyes */}
-        {mood === "thinking" ? (
-          <g className="mascot-blink">
-            <ellipse cx="41" cy="48.5" rx="3.1" ry="3.8" fill="#FCD34D" />
-            <ellipse cx="55" cy="48.5" rx="3.1" ry="3.8" fill="#FCD34D" />
-            <circle cx="42.1" cy="47" r="1.1" fill="#FFFFFF" />
-            <circle cx="56.1" cy="47" r="1.1" fill="#FFFFFF" />
-          </g>
-        ) : isHappy ? (
+        {/* Facial expressions inside visor */}
+        {face === "thinking" ? (
           <g>
+            {/* Asymmetric curious eyebrows: left flat/knitted, right arched */}
             <path
-              d="M37.5 49.5C39 46.2 43 46.2 44.5 49.5"
+              d="M38.5 43.2L44 43.5"
+              stroke="#FDE68A"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+            <path
+              d="M52.5 42.6Q55.5 40.4 58.8 42.2"
+              stroke="#FDE68A"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+            {/* Eyes shifted calmly up-right */}
+            <ellipse cx="43" cy="48.5" rx="2.9" ry="3.3" fill="#FDE047" />
+            <ellipse cx="56.5" cy="48.2" rx="2.9" ry="3.3" fill="#FDE047" />
+            <circle cx="44" cy="47.2" r="1.05" fill="#FFFFFF" />
+            <circle cx="57.5" cy="46.9" r="1.05" fill="#FFFFFF" />
+          </g>
+        ) : face === "working" ? (
+          <g>
+            {/* Determined inward-sloped eyebrows */}
+            <path
+              d="M37.5 43.2L44.2 45.2"
+              stroke="#FDE68A"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+            />
+            <path
+              d="M58.5 43.2L51.8 45.2"
+              stroke="#FDE68A"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+            />
+            {/* Slightly narrowed focused eyes */}
+            <ellipse cx="41" cy="49.5" rx="3.2" ry="3.0" fill="#FDE047" />
+            <ellipse cx="55" cy="49.5" rx="3.2" ry="3.0" fill="#FDE047" />
+            <circle cx="42" cy="48.5" r="1.0" fill="#FFFFFF" />
+            <circle cx="56" cy="48.5" r="1.0" fill="#FFFFFF" />
+          </g>
+        ) : face === "streaming" ? (
+          <g>
+            {/* Lifted friendly eyebrows */}
+            <path
+              d="M38 43.8Q41 41.8 44 43.8"
+              stroke="#FDE68A"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+            <path
+              d="M52 43.8Q55 41.8 58 43.8"
+              stroke="#FDE68A"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+            {/* Bright engaged wide eyes */}
+            <ellipse cx="41" cy="49.2" rx="3.2" ry="3.9" fill="#FDE047" />
+            <ellipse cx="55" cy="49.2" rx="3.2" ry="3.9" fill="#FDE047" />
+            <circle cx="42.1" cy="47.6" r="1.15" fill="#FFFFFF" />
+            <circle cx="56.1" cy="47.6" r="1.15" fill="#FFFFFF" />
+          </g>
+        ) : face === "happy" ? (
+          <g>
+            {/* Joyful curved smiling eyes */}
+            <path
+              d="M37.5 49.5C39 46.0 43 46.0 44.5 49.5"
               stroke="#FDE047"
               strokeWidth="2.8"
               strokeLinecap="round"
             />
             <path
-              d="M51.5 49.5C53 46.2 57 46.2 58.5 49.5"
+              d="M51.5 49.5C53 46.0 57 46.0 58.5 49.5"
               stroke="#FDE047"
               strokeWidth="2.8"
               strokeLinecap="round"
             />
+            {/* Tiny 4-point golden sparkle star */}
+            <path
+              d="M60 40.5L60.9 42.6L63 43.5L60.9 44.4L60 46.5L59.1 44.4L57 43.5L59.1 42.6Z"
+              fill="#FEF08A"
+            />
+          </g>
+        ) : face === "oops" ? (
+          <g>
+            {/* Concerned eyebrows angled up toward center */}
+            <path
+              d="M37.6 44.8L43.8 42.4"
+              stroke="#FDE68A"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+            />
+            <path
+              d="M58.4 44.8L52.2 42.4"
+              stroke="#FDE68A"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+            />
+            {/* Slightly asymmetric wide sympathetic eyes */}
+            <circle cx="41" cy="49.5" r="3.4" fill="#FDE047" />
+            <circle cx="55" cy="49.5" r="2.8" fill="#FDE047" />
+            <circle cx="42.1" cy="48.2" r="1.25" fill="#FFFFFF" />
+            <circle cx="55.9" cy="48.5" r="1.05" fill="#FFFFFF" />
           </g>
         ) : (
           <g className="mascot-blink">
@@ -153,19 +246,40 @@ export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
           </g>
         )}
 
-        {/* Expressive mouth */}
-        {isHappy ? (
+        {/* Distinct mouth per expression */}
+        {face === "thinking" ? (
           <path
-            d="M43.2 62.8C45.5 66.2 50.5 66.2 52.8 62.8"
+            d="M44.5 64.5Q48.5 64.8 52 62.8"
+            stroke="#FCD34D"
+            strokeWidth="2.1"
+            strokeLinecap="round"
+          />
+        ) : face === "working" ? (
+          <path
+            d="M45 64Q49 65.5 52 62.8"
+            stroke="#FCD34D"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+        ) : face === "streaming" ? (
+          <path
+            d="M43.5 62.8Q48 66.8 52.5 62.8"
             stroke="#FDE047"
             strokeWidth="2.4"
             strokeLinecap="round"
           />
-        ) : mood === "thinking" ? (
+        ) : face === "happy" ? (
           <path
-            d="M45 64C46.8 64.9 49.2 64.9 51 64"
+            d="M43 62.4C45.3 66.6 50.7 66.6 53 62.4"
+            stroke="#FDE047"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+          />
+        ) : face === "oops" ? (
+          <path
+            d="M44 64.2Q46 62.6 48 64.2T52 64.2"
             stroke="#FCD34D"
-            strokeWidth="2.1"
+            strokeWidth="2.0"
             strokeLinecap="round"
           />
         ) : (

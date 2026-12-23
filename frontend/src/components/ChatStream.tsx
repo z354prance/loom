@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { LiveToolCall, Message, ToolLog } from "../types";
-import { HermesMascot } from "./HermesMascot";
+import { HermesMascot, type MascotMood } from "./HermesMascot";
+
+const OOPS_RE =
+  /\b(error|failed|couldn't|could not|unable to|sorry|can't|cannot|denied|timed out)\b/i;
+
+function inferMessageMood(content: string, toolCount: number): MascotMood {
+  const head = content.trim().slice(0, 160);
+  if (!head || OOPS_RE.test(head)) return "oops";
+  if (toolCount > 0) return "happy";
+  return "idle";
+}
 import { MarkdownContent } from "./MarkdownContent";
 
 interface Props {
@@ -167,10 +177,14 @@ export function ChatStream({
           toolLogs = [];
         }
 
+        const callTools = toolLogs.filter((l) => l.name !== "thinking");
+        const thinkingLogs = toolLogs.filter((l) => l.name === "thinking");
+        const msgMood = inferMessageMood(msg.content, callTools.length);
+
         return (
           <div key={msg.id} className="max-w-3xl mx-auto space-y-2.5">
             <div className="flex flex-wrap items-center gap-2.5 text-xs">
-              <HermesMascot size="md" mood="idle" />
+              <HermesMascot size="md" mood={msgMood} />
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <span className="font-semibold font-mono text-[var(--foreground)]">{msg.model_used || "Hermes"}</span>
                 <span className={`px-2 py-0.5 rounded-md font-mono text-[11px] border ${isFree ? "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]" : "border-[var(--primary)]/30 bg-[var(--primary)]/10 text-[var(--primary)]"}`}>
@@ -180,59 +194,53 @@ export function ChatStream({
             </div>
 
             <div className="ml-5 pl-4 hermes-rail space-y-3">
-              {(() => {
-                const callTools = toolLogs.filter((l) => l.name !== "thinking");
-                const thinkingLogs = toolLogs.filter((l) => l.name === "thinking");
-                return (
-                  <div className="space-y-1.5">
-                    {callTools.length > 0 && (
-                      <details open className="group text-[11px] font-mono">
-                        <summary className="list-none cursor-pointer inline-flex items-center gap-1.5 text-[var(--primary)]/90 hover:text-[var(--primary)] select-none transition-colors [&::-webkit-details-marker]:hidden">
-                          <span className="inline-block transition-transform group-open:rotate-90">▸</span>
-                          <span>Tool calls ({callTools.length})</span>
-                        </summary>
-                        <div className="mt-1 pl-3 ml-1.5 border-l border-[var(--primary)]/35 space-y-1.5 text-[11px]">
-                          {callTools.map((log, i) => {
-                            const meta = [
-                              log.summary ? log.summary : "",
-                              typeof log.duration_s === "number" ? `(${log.duration_s.toFixed(1)}s)` : ""
-                            ].filter(Boolean).join(" ");
-                            return (
-                              <div key={i} className="space-y-0.5">
-                                <div className="flex items-center gap-1.5 text-[var(--foreground)]/90">
-                                  <span className="text-[var(--primary)] text-[9px]">●</span>
-                                  <span className="truncate">{formatToolName(log.name)}</span>
-                                </div>
-                                {meta && (
-                                  <div className="pl-3.5 text-[var(--muted-foreground)] truncate flex items-center gap-1">
-                                    <span className="text-[var(--primary)]/50">└─</span>
-                                    <span className="truncate">{meta}</span>
-                                  </div>
-                                )}
+              <div className="space-y-1.5">
+                {callTools.length > 0 && (
+                  <details open className="group text-[11px] font-mono">
+                    <summary className="list-none cursor-pointer inline-flex items-center gap-1.5 text-[var(--primary)]/90 hover:text-[var(--primary)] select-none transition-colors [&::-webkit-details-marker]:hidden">
+                      <span className="inline-block transition-transform group-open:rotate-90">▸</span>
+                      <span>Tool calls ({callTools.length})</span>
+                    </summary>
+                    <div className="mt-1 pl-3 ml-1.5 border-l border-[var(--primary)]/35 space-y-1.5 text-[11px]">
+                      {callTools.map((log, i) => {
+                        const meta = [
+                          log.summary ? log.summary : "",
+                          typeof log.duration_s === "number" ? `(${log.duration_s.toFixed(1)}s)` : ""
+                        ].filter(Boolean).join(" ");
+                        return (
+                          <div key={i} className="space-y-0.5">
+                            <div className="flex items-center gap-1.5 text-[var(--foreground)]/90">
+                              <span className="text-[var(--primary)] text-[9px]">●</span>
+                              <span className="truncate">{formatToolName(log.name)}</span>
+                            </div>
+                            {meta && (
+                              <div className="pl-3.5 text-[var(--muted-foreground)] truncate flex items-center gap-1">
+                                <span className="text-[var(--primary)]/50">└─</span>
+                                <span className="truncate">{meta}</span>
                               </div>
-                            );
-                          })}
-                        </div>
-                      </details>
-                    )}
-                    {thinkingLogs.map((log, i) => {
-                      const body = log.raw || log.summary || "";
-                      return (
-                        <details key={i} className="group text-[11px] font-mono">
-                          <summary className="list-none cursor-pointer inline-flex items-center gap-1.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)] select-none transition-colors [&::-webkit-details-marker]:hidden">
-                            <span className="text-[var(--primary)]/80 inline-block transition-transform group-open:rotate-90">▸</span>
-                            <span>Thinking</span>
-                            <span className="text-[var(--muted-foreground)]/70">· ~{approxTokens(body)} tok</span>
-                          </summary>
-                          <pre className="mt-1.5 max-h-56 overflow-y-auto pl-3 ml-1.5 border-l border-[var(--border)] text-[11px] font-mono text-[var(--muted-foreground)] whitespace-pre-wrap leading-relaxed">
-                            {body}
-                          </pre>
-                        </details>
-                      );
-                    })}
-                  </div>
-                );
-              })()}
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </details>
+                )}
+                {thinkingLogs.map((log, i) => {
+                  const body = log.raw || log.summary || "";
+                  return (
+                    <details key={i} className="group text-[11px] font-mono">
+                      <summary className="list-none cursor-pointer inline-flex items-center gap-1.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)] select-none transition-colors [&::-webkit-details-marker]:hidden">
+                        <span className="text-[var(--primary)]/80 inline-block transition-transform group-open:rotate-90">▸</span>
+                        <span>Thinking</span>
+                        <span className="text-[var(--muted-foreground)]/70">· ~{approxTokens(body)} tok</span>
+                      </summary>
+                      <pre className="mt-1.5 max-h-56 overflow-y-auto pl-3 ml-1.5 border-l border-[var(--border)] text-[11px] font-mono text-[var(--muted-foreground)] whitespace-pre-wrap leading-relaxed">
+                        {body}
+                      </pre>
+                    </details>
+                  );
+                })}
+              </div>
 
               <MarkdownContent content={msg.content} />
 
@@ -260,7 +268,16 @@ export function ChatStream({
       {sending && (
         <div className="max-w-3xl mx-auto space-y-2.5">
           <div className="flex items-center gap-2.5 text-xs">
-            <HermesMascot size="md" mood={streamingThinking && !streamingText ? "thinking" : "streaming"} />
+            <HermesMascot
+              size="md"
+              mood={
+                streamingTools.some((t) => !t.done)
+                  ? "working"
+                  : !streamingText
+                    ? "thinking"
+                    : "streaming"
+              }
+            />
             <div className="flex flex-wrap items-center gap-2 min-w-0">
               <span className="font-semibold font-mono">{streamingModel || "Hermes"}</span>
               {streamingStatus && (
