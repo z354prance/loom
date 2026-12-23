@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Message, ToolLog } from "../types";
+import { HermesMascot } from "./HermesMascot";
 import { MarkdownContent } from "./MarkdownContent";
 
 interface Props {
@@ -64,11 +65,14 @@ export function ChatStream({
     return (
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6">
         <div className="max-w-2xl mx-auto h-full flex flex-col justify-center py-8 space-y-5">
-          <div className="space-y-1">
-            <h2 className="text-base font-semibold tracking-tight">Connected to Hermes.</h2>
-            <p className="text-xs text-[var(--muted-foreground)]">
-              Thin UI + live /preview/ shell + OpenRouter spend tracking. Hermes owns tools, Obsidian (/vault), and Hindsight memory.
-            </p>
+          <div className="p-4 rounded-2xl border border-[var(--border)] bg-[var(--card)]/80 bevel-panel flex flex-col sm:flex-row items-center gap-4">
+            <HermesMascot size="lg" mood="idle" />
+            <div className="space-y-1 text-center sm:text-left">
+              <h2 className="text-base font-semibold tracking-tight">Connected to Hermes.</h2>
+              <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
+                Thin UI + live /preview/ shell + OpenRouter spend tracking. Hermes owns tools, Obsidian (/vault), and Hindsight memory.
+              </p>
+            </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {STARTERS.map((s) => (
@@ -111,7 +115,7 @@ export function ChatStream({
         return (
           <div key={msg.id} className="max-w-2xl mx-auto space-y-2.5 pt-1">
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className={`w-1.5 h-1.5 rounded-full ${isFree ? "bg-[var(--success)]" : "bg-[var(--primary)]"}`} />
+              <HermesMascot size="sm" mood="idle" />
               <span className="font-semibold">{msg.model_used || "Hermes"}</span>
               <span className={`px-2 py-0.5 rounded-full font-mono text-xs ${isFree ? "bg-[var(--success)]/15 text-[var(--success)]" : "bg-[var(--secondary)] text-[var(--muted-foreground)]"}`}>
                 ${msg.cost_usd.toFixed(4)}{msg.cached_pct > 0 ? ` · ${msg.cached_pct}% cached` : ""}
@@ -157,7 +161,7 @@ export function ChatStream({
       {sending && (
         <div className="max-w-2xl mx-auto space-y-2 pt-1">
           <div className="flex items-center gap-2 text-xs">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--primary)] animate-pulse" />
+            <HermesMascot size="sm" mood={streamingThinking && !streamingText ? "thinking" : "streaming"} />
             <span className="font-semibold">{streamingModel || "Hermes"}</span>
             {streamingStatus && (
               <span className="text-[var(--muted-foreground)] font-mono">{streamingStatus}</span>

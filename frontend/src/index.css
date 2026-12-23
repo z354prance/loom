@@ -85,3 +85,37 @@ html, body, #root {
 .hljs-title, .hljs-section, .hljs-selector-id, .hljs-function { color: #6e8efb; }
 .hljs-type, .hljs-class .hljs-title, .hljs-built_in { color: #38bdf8; }
 
+/* Hermes mascot subtle animations */
+@keyframes mascot-float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-5px); }
+}
+
+@keyframes mascot-blink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(0.12); }
+}
+
+@keyframes mascot-tilt {
+  0%, 100% { transform: rotate(-6deg); }
+  50% { transform: rotate(6deg); }
+}
+
+.mascot-float {
+  animation: mascot-float 3.6s ease-in-out infinite;
+}
+
+.mascot-blink {
+  transform-origin: 48px 48.5px;
+  animation: mascot-blink 4.5s ease-in-out infinite;
+}
+
+.mascot-tilt {
+  animation: mascot-tilt 1.4s ease-in-out infinite;
+}
+
+.mascot-pulse {
+  animation: mascot-float 0.9s ease-in-out infinite;
+}
+
+
