@@ -21,6 +21,10 @@ const STARTERS = [
   { title: "Generate an image", sub: "Via Hermes image_generate", prompt: "Generate an image of a sleek minimalist homelab server rack." }
 ];
 
+function approxTokens(text: string): number {
+  return Math.max(1, Math.round(text.length / 4));
+}
+
 export function ChatStream({
   messages,
   sending,
@@ -159,17 +163,35 @@ export function ChatStream({
             </div>
 
             <div className="ml-5 pl-4 hermes-rail space-y-3">
-              {toolLogs.map((log, i) => (
-                <details key={i} className="rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs overflow-hidden">
-                  <summary className="px-3 py-1.5 cursor-pointer font-mono text-[var(--muted-foreground)] hover:text-[var(--foreground)] flex items-center gap-2">
-                    <span className="text-amber-400">▸</span>
-                    <span>{log.name}</span>
-                  </summary>
-                  <pre className="px-3 pb-2.5 pt-1.5 border-t border-[var(--border)] font-mono text-xs text-[var(--muted-foreground)] overflow-x-auto leading-relaxed whitespace-pre-wrap">
-                    {log.raw || log.summary}
-                  </pre>
-                </details>
-              ))}
+              {toolLogs.map((log, i) => {
+                const body = log.raw || log.summary || "";
+                const isThinking = log.name === "thinking";
+                if (isThinking) {
+                  return (
+                    <details key={i} className="group text-[11px] font-mono">
+                      <summary className="list-none cursor-pointer inline-flex items-center gap-1.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)] select-none transition-colors [&::-webkit-details-marker]:hidden">
+                        <span className="text-[var(--primary)]/80 inline-block transition-transform group-open:rotate-90">▸</span>
+                        <span>Thinking</span>
+                        <span className="text-[var(--muted-foreground)]/70">· ~{approxTokens(body)} tok</span>
+                      </summary>
+                      <pre className="mt-1.5 max-h-56 overflow-y-auto pl-3 ml-1.5 border-l border-[var(--border)] text-[11px] font-mono text-[var(--muted-foreground)] whitespace-pre-wrap leading-relaxed">
+                        {body}
+                      </pre>
+                    </details>
+                  );
+                }
+                return (
+                  <details key={i} className="group text-[11px] font-mono">
+                    <summary className="list-none cursor-pointer inline-flex items-center gap-1.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)] select-none transition-colors [&::-webkit-details-marker]:hidden">
+                      <span className="text-[var(--primary)]/80 inline-block transition-transform group-open:rotate-90">▸</span>
+                      <span>{log.name}</span>
+                    </summary>
+                    <pre className="mt-1.5 max-h-56 overflow-y-auto pl-3 ml-1.5 border-l border-[var(--border)] text-[11px] font-mono text-[var(--muted-foreground)] whitespace-pre-wrap leading-relaxed">
+                      {body}
+                    </pre>
+                  </details>
+                );
+              })}
 
               <MarkdownContent content={msg.content} />
 
@@ -207,11 +229,16 @@ export function ChatStream({
           </div>
           <div className="ml-5 pl-4 hermes-rail space-y-2.5">
             {streamingThinking && (
-              <details open className="rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs overflow-hidden">
-                <summary className="px-3 py-1.5 cursor-pointer font-mono text-[var(--muted-foreground)]">
-                  Thinking...
+              <details className="group text-[11px] font-mono">
+                <summary className="list-none cursor-pointer inline-flex items-center gap-1.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)] select-none transition-colors [&::-webkit-details-marker]:hidden">
+                  <span className="text-[var(--primary)]/80 inline-block transition-transform group-open:rotate-90">▸</span>
+                  {!streamingText && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--primary)] animate-pulse" />
+                  )}
+                  <span>{streamingText ? "Thought" : "Thinking…"}</span>
+                  <span className="text-[var(--muted-foreground)]/70">· ~{approxTokens(streamingThinking)} tok</span>
                 </summary>
-                <pre className="px-3 pb-2.5 pt-1.5 border-t border-[var(--border)] font-mono text-xs text-[var(--muted-foreground)] overflow-x-auto leading-relaxed whitespace-pre-wrap">
+                <pre className="mt-1.5 max-h-56 overflow-y-auto pl-3 ml-1.5 border-l border-[var(--border)] text-[11px] font-mono text-[var(--muted-foreground)] whitespace-pre-wrap leading-relaxed">
                   {streamingThinking}
                 </pre>
               </details>
