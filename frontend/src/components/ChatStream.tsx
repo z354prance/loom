@@ -23,16 +23,8 @@ interface Props {
   streamingStatus: string;
   status: SystemStatus | null;
   activeProject: Project | null;
-  onStarterPrompt: (prompt: string) => void;
   onCopy: (text: string) => void;
 }
-
-const STARTERS = [
-  { label: "Recall from Hindsight", prompt: "What do you remember about my homelab setup and Obsidian vault?" },
-  { label: "Save a note to Obsidian", prompt: "Create a quick scratch note in /vault/ideas.md for my next homelab project." },
-  { label: "Build & preview an app", prompt: "Scaffold a small web dashboard and tell me what port the dev server runs on." },
-  { label: "Generate an image", prompt: "Generate an image of a sleek minimalist homelab server rack." }
-];
 
 function approxTokens(text: string): number {
   return Math.max(1, Math.round(text.length / 4));
@@ -61,7 +53,6 @@ export function ChatStream({
   streamingStatus,
   status,
   activeProject,
-  onStarterPrompt,
   onCopy
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -190,20 +181,6 @@ export function ChatStream({
               <span className="text-[#e5e5e5]">/vault</span> ·{" "}
               <span className="text-[#e5e5e5]">⌘K</span>
             </div>
-          </div>
-
-          <div className="space-y-1.5 text-xs">
-            <div className="text-[11px] uppercase tracking-wider text-[#666666]">quick start</div>
-            {STARTERS.map((s) => (
-              <button
-                key={s.label}
-                onClick={() => onStarterPrompt(s.prompt)}
-                className="w-full text-left px-2 py-1.5 hover:bg-white/[0.04] flex items-center gap-2 transition-colors group"
-              >
-                <span className="text-amber-400">❯</span>
-                <span className="text-[#d4d4d4] group-hover:text-white">{s.label}</span>
-              </button>
-            ))}
           </div>
         </div>
       </div>

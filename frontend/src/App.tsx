@@ -499,7 +499,6 @@ export default function App() {
             streamingStatus={streamingStatus}
             status={status}
             activeProject={activeProject}
-            onStarterPrompt={handleSend}
             onCopy={(txt) => {
               navigator.clipboard?.writeText(txt);
               showToast("Copied to clipboard");
