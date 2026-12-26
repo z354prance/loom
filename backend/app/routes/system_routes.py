@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from .. import auth
-from ..config import BACKUPS_DIR
+from ..config import BACKUPS_DIR, DEFAULT_AUTO_COMPACT_TOKENS, DEFAULT_OBSIDIAN_VAULT_PATH
 from ..db import get_all_settings, get_db, set_setting
 from ..providers import hermes, local_m4, openrouter
 from ..services import scheduler
@@ -26,6 +26,8 @@ class SettingsPatch(BaseModel):
     local_url: str | None = None
     local_model: str | None = None
     soft_task_cap_usd: float | None = None
+    auto_compact_tokens: int | None = None
+    obsidian_vault_path: str | None = None
     webhook_url: str | None = None
 
 
@@ -89,6 +91,8 @@ def read_settings(user: dict = Depends(auth.get_current_user)):
         "local_url": s.get("local_url", "http://10.0.0.7:11434/v1"),
         "local_model": s.get("local_model", "qwen3.5:9b"),
         "soft_task_cap_usd": s.get("soft_task_cap_usd", 0.50),
+        "auto_compact_tokens": s.get("auto_compact_tokens", DEFAULT_AUTO_COMPACT_TOKENS),
+        "obsidian_vault_path": s.get("obsidian_vault_path", DEFAULT_OBSIDIAN_VAULT_PATH),
         "webhook_url": s.get("webhook_url", ""),
         "last_catalog_sync": s.get("last_catalog_sync"),
         "openrouter_api_key": "",

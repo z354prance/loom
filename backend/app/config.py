@@ -23,6 +23,13 @@ DEFAULT_OBSIDIAN_URL = os.getenv("LOOM_OBSIDIAN_URL", "http://10.0.0.91:3000")
 DEFAULT_OLLAMA_URL = os.getenv("LOOM_OLLAMA_URL", "http://10.0.0.7:11434/v1")
 DEFAULT_OPENROUTER_KEY = os.getenv("LOOM_OPENROUTER_API_KEY", "")
 DEFAULT_LOCAL_MODEL = os.getenv("LOOM_LOCAL_MODEL", "qwen3.5:9b")
+DEFAULT_AUTO_COMPACT_TOKENS = int(os.getenv("LOOM_AUTO_COMPACT_TOKENS", "8000"))
+
+_mac_vault = Path.home() / "Obsidian" / "vault"
+DEFAULT_OBSIDIAN_VAULT_PATH = os.getenv(
+    "LOOM_OBSIDIAN_VAULT_PATH",
+    str(_mac_vault) if _mac_vault.exists() else "/vault",
+)
 
 SESSION_COOKIE_NAME = "loom_session"
 SESSION_TTL_SECONDS = 60 * 60 * 24 * 30  # 30 days
@@ -45,6 +52,8 @@ DEFAULT_SETTINGS = {
     "local_url": DEFAULT_OLLAMA_URL,
     "local_model": DEFAULT_LOCAL_MODEL,
     "soft_task_cap_usd": 0.50,
+    "auto_compact_tokens": DEFAULT_AUTO_COMPACT_TOKENS,
+    "obsidian_vault_path": DEFAULT_OBSIDIAN_VAULT_PATH,
     "snippets": DEFAULT_SNIPPETS,
     "webhook_url": "",
     "last_db_backup": None,

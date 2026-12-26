@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import json
+import re
 import shutil
 import uuid
 import zipfile
@@ -13,7 +14,11 @@ from typing import Any
 
 from pypdf import PdfReader
 
-from ..config import HERMES_DATA_DIR
+from ..config import (
+    DEFAULT_AUTO_COMPACT_TOKENS,
+    DEFAULT_OBSIDIAN_VAULT_PATH,
+    HERMES_DATA_DIR,
+)
 from ..db import get_all_settings, get_db
 from ..providers import hermes, openrouter
 
@@ -23,6 +28,7 @@ MAX_INLINE_IMAGES = 3
 MAX_INLINE_IMAGE_BYTES = 3_000_000
 MAX_ZIP_FILES = 200
 MAX_ZIP_BYTES = 150_000_000
+_compacting_tasks: set[str] = set()
 
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 TEXT_EXTS = {
@@ -525,6 +531,8 @@ async def run_turn_stream(
             _reconcile_openrouter_cost(task_id, msg_id, ledger_id, source, usage_before)
         )
 
+    asyncio.create_task(_maybe_auto_compact(user, task_id, prompt_tokens))
+
     yield {"type": "done", "message_id": msg_id, "route": route_label, "cost_usd": turn_cost}
 
 
@@ -553,137 +561,266 @@ async def run_turn(
     }
 
 
-async def compact_task_context(
-    user: dict[str, Any],
-    task: dict[str, Any],
-    save_to_project: bool = False,
-) -> dict[str, Any]:
-    """Summarize the conversation into a lean handoff brief and reset hermes_response_id."""
-    task_id = task["id"]
+def _slugify(raw: str) -> str:
+    cleaned = re.sub(r"[^a-zA-Z0-9]+", "-", (raw or "").strip().lower()).strip("-")
+    return cleaned[:48] or "session"
+
+
+def _working_memory_path(task: dict[str, Any], project_name: str) -> str:
+    settings = get_all_settings()
+    vault_root = str(
+        settings.get("obsidian_vault_path") or DEFAULT_OBSIDIAN_VAULT_PATH
+    ).rstrip("/\\")
+    slug = _slugify(project_name if project_name else str(task.get("title") or task.get("id") or "session"))
+    return f"{vault_root}/working-memory/{slug}.md"
+
+
+def _estimate_active_context_tokens(
+    task_id: str,
+    compacted_up_to_idx: int,
+    compacted_summary: str,
+) -> int:
     with get_db() as conn:
-        all_rows = conn.execute(
+        rows = conn.execute(
             """
-            SELECT role, content, model_used
+            SELECT content, model_used
             FROM messages
             WHERE task_id = ? AND undone = 0 AND role IN ('user', 'assistant')
             ORDER BY created_at ASC
             """,
             (task_id,),
         ).fetchall()
+    active_rows = [r for r in rows[compacted_up_to_idx:] if r["model_used"] != "compacted"]
+    chars = sum(len(str(r["content"] or "")) for r in active_rows) + len(compacted_summary or "")
+    return chars // 4
 
-    start_idx = int(task.get("compacted_up_to_idx") or 0)
-    slice_rows = [r for r in all_rows[start_idx:] if r["model_used"] != "compacted"]
-    if not slice_rows:
-        slice_rows = [r for r in all_rows if r["model_used"] != "compacted"]
 
-    prev_summary = str(task.get("compacted_summary") or "").strip()
-    before_tokens = (
-        sum(len(str(r["content"] or "")) for r in slice_rows) // 4
-        + len(prev_summary) // 4
-    )
+def _replace_project_checkpoint(existing: str, task_id: str, section_body: str) -> str:
+    """Idempotently replace a task's auto-checkpoint section so shared_memory stays lean."""
+    start_tag = f"<!-- loom-checkpoint:{task_id[:8]}:start -->"
+    end_tag = f"<!-- loom-checkpoint:{task_id[:8]}:end -->"
+    block = f"{start_tag}\n{section_body}\n{end_tag}"
+    if start_tag in existing and end_tag in existing:
+        pattern = re.escape(start_tag) + r".*?" + re.escape(end_tag)
+        return re.sub(pattern, block, existing, flags=re.DOTALL).strip()
+    existing_clean = existing.strip()
+    return f"{existing_clean}\n\n{block}" if existing_clean else block
 
-    if not slice_rows:
+
+async def _maybe_auto_compact(
+    user: dict[str, Any],
+    task_id: str,
+    last_prompt_tokens: int,
+) -> None:
+    """Automatically sync granular details to Obsidian & Hindsight and compact when context grows."""
+    if task_id in _compacting_tasks:
+        return
+    try:
+        settings = get_all_settings()
+        threshold = int(settings.get("auto_compact_tokens", DEFAULT_AUTO_COMPACT_TOKENS) or 0)
+        if threshold <= 0:
+            return
+        with get_db() as conn:
+            row = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if not row:
+            return
+        task = dict(row)
+        est_tokens = _estimate_active_context_tokens(
+            task_id,
+            int(task.get("compacted_up_to_idx") or 0),
+            str(task.get("compacted_summary") or ""),
+        )
+        active_tokens = max(int(last_prompt_tokens or 0), est_tokens)
+        if active_tokens < threshold:
+            return
+        await compact_task_context(
+            user=user,
+            task=task,
+            save_to_project=bool(task.get("project_id")),
+            sync_working_memory=True,
+            is_auto=True,
+        )
+    except Exception:
+        pass
+
+
+async def compact_task_context(
+    user: dict[str, Any],
+    task: dict[str, Any],
+    save_to_project: bool = False,
+    sync_working_memory: bool = True,
+    is_auto: bool = False,
+) -> dict[str, Any]:
+    """Losslessly sync granular facts to Obsidian & Hindsight, then compact active context."""
+    task_id = task["id"]
+    if task_id in _compacting_tasks:
         return {
-            "ok": True,
-            "summary": prev_summary,
-            "before_tokens": before_tokens,
-            "after_tokens": len(prev_summary) // 4,
+            "ok": False,
+            "summary": str(task.get("compacted_summary") or ""),
+            "before_tokens": 0,
+            "after_tokens": 0,
             "task": task,
         }
+    _compacting_tasks.add(task_id)
+    try:
+        with get_db() as conn:
+            all_rows = conn.execute(
+                """
+                SELECT role, content, model_used
+                FROM messages
+                WHERE task_id = ? AND undone = 0 AND role IN ('user', 'assistant')
+                ORDER BY created_at ASC
+                """,
+                (task_id,),
+            ).fetchall()
 
-    transcript_lines: list[str] = []
-    if prev_summary:
-        transcript_lines.append(f"[Previous Compacted Context]\n{prev_summary}\n")
-    for r in slice_rows:
-        role_label = "USER" if r["role"] == "user" else "ASSISTANT"
-        text = str(r["content"] or "").strip()
-        if len(text) > 4000:
-            text = text[:4000] + "\n...[truncated]"
-        transcript_lines.append(f"{role_label}: {text}")
+        start_idx = int(task.get("compacted_up_to_idx") or 0)
+        slice_rows = [r for r in all_rows[start_idx:] if r["model_used"] != "compacted"]
+        if not slice_rows:
+            slice_rows = [r for r in all_rows if r["model_used"] != "compacted"]
 
-    compact_prompt = (
-        "Compress the following conversation into a crisp, high-signal handoff summary "
-        "so a fresh session can continue seamlessly with minimal tokens. "
-        "Use short bullets under these exact headings: "
-        "**Decisions**, **Key Facts & Configs**, **Files / Paths**, **Open Next Steps**. "
-        "Stay under 280 words. Do not call any tools.\n\n"
-        + "\n\n".join(transcript_lines)
-    )
+        prev_summary = str(task.get("compacted_summary") or "").strip()
+        before_tokens = (
+            sum(len(str(r["content"] or "")) for r in slice_rows) // 4
+            + len(prev_summary) // 4
+        )
 
-    parts: list[str] = []
-    done_ev: dict[str, Any] | None = None
-    async for ev in hermes.responses_stream(
-        input_content=compact_prompt,
-        fallback_messages=[{"role": "user", "content": compact_prompt}],
-        model="",
-        previous_response_id="",
-        session_id=f"compact-{task_id[:8]}",
-    ):
-        if ev.get("type") == "delta":
-            parts.append(str(ev.get("content") or ""))
-        elif ev.get("type") == "done":
-            done_ev = ev
+        if not slice_rows:
+            return {
+                "ok": True,
+                "summary": prev_summary,
+                "before_tokens": before_tokens,
+                "after_tokens": len(prev_summary) // 4,
+                "task": task,
+            }
 
-    summary = ((done_ev.get("content") if done_ev else "") or "".join(parts)).strip()
-    if not summary:
-        raise RuntimeError("Hermes returned an empty compaction summary")
+        project_name, _ = _load_project_context(task.get("project_id"))
+        wm_path = _working_memory_path(task, project_name)
 
-    after_tokens = max(1, len(summary) // 4)
-    now = datetime.now(timezone.utc).isoformat()
-    date_label = now[:10]
-    divider_id = str(uuid.uuid4())
-    tool_logs = [
-        {
-            "name": "compact",
-            "summary": f"~{before_tokens} → ~{after_tokens} tok",
-            "raw": "",
+        transcript_lines: list[str] = []
+        if prev_summary:
+            transcript_lines.append(f"[Previous Compacted Context]\n{prev_summary}\n")
+        for r in slice_rows:
+            role_label = "USER" if r["role"] == "user" else "ASSISTANT"
+            text = str(r["content"] or "").strip()
+            if len(text) > 6000:
+                text = text[:6000] + "\n...[truncated]"
+            transcript_lines.append(f"{role_label}: {text}")
+
+        if sync_working_memory:
+            compact_prompt = (
+                "You are performing LOSSLESS working-memory checkpointing so the active chat can reset "
+                "its token window without losing ANY granular details.\n\n"
+                f"1. Read `{wm_path}` if it already exists, then write/update `{wm_path}` with EVERY "
+                "granular fact from the conversation below merged cleanly (exact dollar figures, APRs, "
+                "dates, account names, tables, formulas, configs, file paths, decisions, and open items). "
+                "Do NOT drop or round numbers.\n"
+                f"2. Use Hindsight retain to store the key durable facts, decisions, and the exact note "
+                f"path `{wm_path}` so future turns can recall them immediately.\n"
+                "3. Return ONLY a crisp active handoff brief (under 280 words) using these exact headings:\n"
+                f"**Working Memory File** (include `{wm_path}`), **Decisions**, **Current State**, **Open Next Steps**.\n\n"
+                + "\n\n".join(transcript_lines)
+            )
+        else:
+            compact_prompt = (
+                "Compress the following conversation into a crisp, high-signal handoff summary "
+                "so a fresh session can continue seamlessly with minimal tokens. "
+                "Use short bullets under these exact headings: "
+                "**Decisions**, **Key Facts & Configs**, **Files / Paths**, **Open Next Steps**. "
+                "Stay under 280 words. Do not call any tools.\n\n"
+                + "\n\n".join(transcript_lines)
+            )
+
+        parts: list[str] = []
+        done_ev: dict[str, Any] | None = None
+        async for ev in hermes.responses_stream(
+            input_content=compact_prompt,
+            fallback_messages=[{"role": "user", "content": compact_prompt}],
+            model="",
+            previous_response_id="",
+            session_id=f"compact-{task_id[:8]}",
+        ):
+            if ev.get("type") == "delta":
+                parts.append(str(ev.get("content") or ""))
+            elif ev.get("type") == "done":
+                done_ev = ev
+
+        summary = ((done_ev.get("content") if done_ev else "") or "".join(parts)).strip()
+        if not summary:
+            raise RuntimeError("Hermes returned an empty compaction summary")
+
+        after_tokens = max(1, len(summary) // 4)
+        now = datetime.now(timezone.utc).isoformat()
+        date_label = now[:10]
+        divider_id = str(uuid.uuid4())
+        prefix_lbl = "auto-compacted" if is_auto else "compacted"
+        sync_lbl = " · synced to Obsidian & Hindsight" if sync_working_memory else ""
+        tool_logs = [
+            {
+                "name": "compact",
+                "summary": f"{prefix_lbl}: ~{before_tokens} → ~{after_tokens} tok{sync_lbl}",
+                "raw": "",
+            }
+        ]
+        updated_project_memory: str | None = None
+
+        with get_db() as conn:
+            conn.execute(
+                """
+                UPDATE tasks
+                SET compacted_summary = ?, compacted_up_to_idx = ?, hermes_response_id = '',
+                    route_label = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (
+                    summary,
+                    len(all_rows) + 1,
+                    "Hermes · Auto-Compacted" if is_auto else "Hermes · Compacted",
+                    now,
+                    task_id,
+                ),
+            )
+            conn.execute(
+                """
+                INSERT INTO messages (
+                    id, task_id, role, content, model_used, cost_usd, cached_pct,
+                    tool_logs_json, created_at
+                ) VALUES (?, ?, 'assistant', ?, 'compacted', 0.0, 0, ?, ?)
+                """,
+                (divider_id, task_id, summary, json.dumps(tool_logs), now),
+            )
+            if save_to_project and task.get("project_id"):
+                prow = conn.execute(
+                    "SELECT shared_memory FROM projects WHERE id = ? AND user_id = ?",
+                    (task["project_id"], user["id"]),
+                ).fetchone()
+                if prow is not None:
+                    existing = str(prow["shared_memory"] or "")
+                    section_body = (
+                        f"### Checkpoint: {task.get('title') or 'session'} ({date_label})\n"
+                        f"Full granular note: `{wm_path}`\n\n{summary}"
+                    )
+                    updated_project_memory = _replace_project_checkpoint(
+                        existing, task_id, section_body
+                    )
+                    conn.execute(
+                        "UPDATE projects SET shared_memory = ? WHERE id = ? AND user_id = ?",
+                        (updated_project_memory, task["project_id"], user["id"]),
+                    )
+            updated_task = dict(
+                conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            )
+
+        result: dict[str, Any] = {
+            "ok": True,
+            "summary": summary,
+            "before_tokens": before_tokens,
+            "after_tokens": after_tokens,
+            "working_memory_path": wm_path,
+            "task": updated_task,
         }
-    ]
-    updated_project_memory: str | None = None
-
-    with get_db() as conn:
-        conn.execute(
-            """
-            UPDATE tasks
-            SET compacted_summary = ?, compacted_up_to_idx = ?, hermes_response_id = '',
-                route_label = 'Hermes · Compacted', updated_at = ?
-            WHERE id = ?
-            """,
-            (summary, len(all_rows) + 1, now, task_id),
-        )
-        conn.execute(
-            """
-            INSERT INTO messages (
-                id, task_id, role, content, model_used, cost_usd, cached_pct,
-                tool_logs_json, created_at
-            ) VALUES (?, ?, 'assistant', ?, 'compacted', 0.0, 0, ?, ?)
-            """,
-            (divider_id, task_id, summary, json.dumps(tool_logs), now),
-        )
-        if save_to_project and task.get("project_id"):
-            prow = conn.execute(
-                "SELECT shared_memory FROM projects WHERE id = ? AND user_id = ?",
-                (task["project_id"], user["id"]),
-            ).fetchone()
-            if prow is not None:
-                existing = str(prow["shared_memory"] or "").strip()
-                section = f"### Compacted from {task.get('title') or 'session'} ({date_label})\n{summary}"
-                updated_project_memory = f"{existing}\n\n{section}" if existing else section
-                conn.execute(
-                    "UPDATE projects SET shared_memory = ? WHERE id = ? AND user_id = ?",
-                    (updated_project_memory, task["project_id"], user["id"]),
-                )
-        updated_task = dict(
-            conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
-        )
-
-    result: dict[str, Any] = {
-        "ok": True,
-        "summary": summary,
-        "before_tokens": before_tokens,
-        "after_tokens": after_tokens,
-        "task": updated_task,
-    }
-    if updated_project_memory is not None:
-        result["project_memory"] = updated_project_memory
-    return result
+        if updated_project_memory is not None:
+            result["project_memory"] = updated_project_memory
+        return result
+    finally:
+        _compacting_tasks.discard(task_id)

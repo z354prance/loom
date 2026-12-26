@@ -158,7 +158,11 @@ async def compact_task(
         raise HTTPException(status_code=404, detail="Task not found")
     try:
         return await agent.compact_task_context(
-            user, dict(task), save_to_project=payload.save_to_project
+            user,
+            dict(task),
+            save_to_project=payload.save_to_project,
+            sync_working_memory=True,
+            is_auto=False,
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
