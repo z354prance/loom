@@ -355,11 +355,11 @@ export function ChatStream({
                     );
                   })}
 
-                  <div className="pl-4 text-[#f59e0b]/90 text-[11px]">
-                    └─ Σ {thinkingToks > 0 ? `~${thinkingToks} thought · ` : ""}
-                    {isSettling ? "settling…" : `$${msg.cost_usd.toFixed(4)}`}
-                    {msg.cached_pct > 0 ? ` · ${msg.cached_pct}% cached` : ""}
-                  </div>
+                  {thinkingToks > 0 && (
+                    <div className="pl-4 text-[#737373] text-[11px]">
+                      └─ Σ ~{thinkingToks} thought tok
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -370,9 +370,12 @@ export function ChatStream({
                 <div className="flex flex-wrap items-center gap-3 pt-0.5 text-[11px] text-[#666666]">
                   <span className="inline-flex items-center gap-1.5">
                     <span>{msg.model_used || "hermes"}</span>
-                    {callTools.length === 0 && thinkingLogs.length === 0 && (
-                      <span className="text-amber-500/80">
-                        · {isSettling ? "settling…" : `$${msg.cost_usd.toFixed(4)}`}
+                    <span className="text-amber-500/90 tabular-nums">
+                      · {isSettling ? "settling…" : `$${msg.cost_usd.toFixed(4)}`}
+                    </span>
+                    {msg.cached_pct > 0 && (
+                      <span className="text-[#34d399]/90 tabular-nums">
+                        · {msg.cached_pct}% cached
                       </span>
                     )}
                   </span>
