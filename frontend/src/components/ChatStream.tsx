@@ -60,11 +60,12 @@ export function ChatStream({
   onCopy
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const lastUserMsgRef = useRef<HTMLDivElement>(null);
+  const prevLenRef = useRef(messages.length);
   const emptyMascotRef = useRef<HTMLDivElement>(null);
   const companionRef = useRef<HTMLDivElement>(null);
   const lastEmptyRectRef = useRef<DOMRect | null>(null);
   const wasEmptyRef = useRef(messages.length === 0 && !sending);
-  const isNearBottomRef = useRef(true);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
@@ -133,14 +134,12 @@ export function ChatStream({
     const el = scrollRef.current;
     if (!el) return;
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-    isNearBottomRef.current = nearBottom;
     setShowScrollBtn(!nearBottom);
   }
 
   function jumpToBottom() {
     const el = scrollRef.current;
     if (!el) return;
-    isNearBottomRef.current = true;
     setShowScrollBtn(false);
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }
@@ -170,20 +169,22 @@ export function ChatStream({
     window.speechSynthesis.speak(utter);
   }
 
+  // Scroll your new prompt to the top so you can read Hermes's answer from the beginning
   useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    if (isNearBottomRef.current) {
-      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    const last = messages[messages.length - 1];
+    const grew = messages.length > prevLenRef.current;
+    prevLenRef.current = messages.length;
+    if (grew && last?.role === "user" && lastUserMsgRef.current) {
+      lastUserMsgRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
     }
-  }, [messages.length]);
+  }, [messages.length, messages]);
 
+  // Don't yank scroll downward while streaming; just show the "↓ latest" button when content overflows
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || !sending) return;
-    if (isNearBottomRef.current) {
-      el.scrollTop = el.scrollHeight;
-    }
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    setShowScrollBtn(!nearBottom);
   }, [sending, streamingText, streamingThinking, streamingTools.length]);
 
   if (isEmpty) {
@@ -266,10 +267,12 @@ export function ChatStream({
           >
         {messages.map((msg, idx) => {
           if (msg.role === "user") {
+            const isLastUser = idx >= messages.length - 2;
             return (
               <div
                 key={msg.id}
-                className={`max-w-3xl mx-auto w-full ${idx > 0 ? "pt-4 border-t border-[#161616]" : ""}`}
+                ref={isLastUser ? lastUserMsgRef : undefined}
+                className={`max-w-3xl mx-auto w-full scroll-mt-6 ${idx > 0 ? "pt-4 border-t border-[#161616]" : ""}`}
               >
                 <div className="flex items-start gap-2.5 text-sm leading-relaxed">
                   <span className="font-bold text-amber-400 select-none shrink-0">❯</span>
