@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { Attachment, Snippet, SystemStatus, Task } from "../types";
+import { HermesMascot, type MascotMood } from "./HermesMascot";
 
 interface Props {
   sending: boolean;
@@ -8,6 +9,11 @@ interface Props {
   status: SystemStatus | null;
   activeTask: Task | null;
   contextTokens: number;
+  showMobileCompanion?: boolean;
+  companionMood?: MascotMood;
+  companionLabel?: string;
+  onPokeCompanion?: () => void;
+  onDoubleClickCompanion?: () => void;
   onSend: (prompt: string, attachments: Attachment[]) => void;
   onStop: () => void;
   onCompact: () => void;
@@ -31,6 +37,11 @@ export function Composer({
   compacting,
   status,
   contextTokens,
+  showMobileCompanion = false,
+  companionMood = "idle",
+  companionLabel = "",
+  onPokeCompanion,
+  onDoubleClickCompanion,
   onSend,
   onStop,
   onCompact,
@@ -198,6 +209,37 @@ export function Composer({
         dragging ? "border-amber-400 bg-amber-500/[0.04]" : "border-[#1f1f1f]"
       }`}
     >
+      {/* Bar-free mobile companion perched on the top-right composer edge */}
+      {showMobileCompanion && (
+        <div className="flex sm:hidden items-end gap-1.5 absolute right-4 -top-[56px] z-20 pointer-events-none select-none">
+          {companionLabel && (
+            <span
+              className={`mb-2.5 px-1.5 py-0.5 rounded bg-black/85 text-[10px] tracking-wider max-w-[140px] truncate ${
+                companionMood === "cast-obsidian"
+                  ? "text-purple-400/95"
+                  : companionMood === "cast-hindsight"
+                    ? "text-cyan-400/95"
+                    : companionMood === "cast-sync"
+                      ? "text-purple-300/95"
+                      : "text-amber-400/90"
+              }`}
+            >
+              {companionLabel}
+            </span>
+          )}
+          <div className="pointer-events-auto">
+            <HermesMascot
+              size="prompt"
+              variant="chibi"
+              mood={companionMood}
+              onClick={onPokeCompanion}
+              onDoubleClick={onDoubleClickCompanion}
+              title="Fairy Godfather · tap to say hi"
+            />
+          </div>
+        </div>
+      )}
+
       {matchingSnippets.length > 0 && (
         <div className="absolute bottom-full left-5 right-5 sm:left-8 sm:right-8 mb-1 max-w-3xl mx-auto border border-[#1f1f1f] bg-[#050505] p-1 space-y-0.5 z-20 max-h-52 overflow-y-auto text-xs">
           {matchingSnippets.map((s, idx) => {

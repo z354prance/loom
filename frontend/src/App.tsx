@@ -730,6 +730,11 @@ export default function App() {
             status={status}
             activeTask={activeTask}
             contextTokens={contextTokens}
+            showMobileCompanion={messages.length > 0 || sending}
+            companionMood={companionMood}
+            companionLabel={companionLabel}
+            onPokeCompanion={handlePokeCompanion}
+            onDoubleClickCompanion={handleCelebrateCompanion}
             onSend={handleSend}
             onStop={() => {
               if (activeTaskId) {
