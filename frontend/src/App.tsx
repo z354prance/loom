@@ -49,10 +49,20 @@ export default function App() {
   const [compacting, setCompacting] = useState(false);
   const [memoryProject, setMemoryProject] = useState<Project | null>(null);
   const [composerActive, setComposerActive] = useState(false);
-  const [pokeWhisper, setPokeWhisper] = useState<string | null>(null);
+  const [reaction, setReaction] = useState<{ mood: MascotMood; label: string } | null>(null);
+  const [isSleepy, setIsSleepy] = useState(false);
   const pokeCountRef = useRef(0);
-  const pokeTimerRef = useRef<number | null>(null);
+  const rapidPokesRef = useRef<number[]>([]);
+  const reactionTimerRef = useRef<number | null>(null);
+  const sleepyTimerRef = useRef<number | null>(null);
   const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
+
+  const triggerReaction = useCallback((mood: MascotMood, label: string, durationMs = 2200) => {
+    setIsSleepy(false);
+    setReaction({ mood, label });
+    if (reactionTimerRef.current !== null) window.clearTimeout(reactionTimerRef.current);
+    reactionTimerRef.current = window.setTimeout(() => setReaction(null), durationMs);
+  }, []);
 
   const showToast = useCallback((text: string) => {
     const id = Date.now();
@@ -161,6 +171,7 @@ export default function App() {
             scheduleFlush();
           } else if (ev.type === "error") {
             showToast(ev.message || "Stream error");
+            triggerReaction("oops", "wand misfired", 3000);
           }
         }, controller.signal);
         streamSucceeded = true;
@@ -178,6 +189,15 @@ export default function App() {
         setMessages(detail.messages);
         setTasks((prev) => prev.map((t) => (t.id === taskId ? detail.task : t)));
         if (detail.task.preview_url) setCanvasOpen(true);
+        const lastReply = [...detail.messages].reverse().find((m) => m.role === "assistant");
+        if (lastReply?.tool_logs_json) {
+          try {
+            const parsedLogs = JSON.parse(lastReply.tool_logs_json);
+            if (Array.isArray(parsedLogs) && parsedLogs.length > 0) {
+              triggerReaction("celebrate", "all done!", 2200);
+            }
+          } catch {}
+        }
         setSending(false);
         setStreamingText("");
         setStreamingThinking("");
@@ -218,7 +238,7 @@ export default function App() {
         }
       }
     },
-    [refreshStatus, showToast]
+    [refreshStatus, showToast, triggerReaction]
   );
 
   const loadTaskDetail = useCallback(
@@ -358,11 +378,33 @@ export default function App() {
         ? "thinking"
         : "streaming";
 
+  useEffect(() => {
+    if (sleepyTimerRef.current !== null) {
+      window.clearTimeout(sleepyTimerRef.current);
+      sleepyTimerRef.current = null;
+    }
+    if (sending || compacting || composerActive || reaction) {
+      setIsSleepy(false);
+      return;
+    }
+    sleepyTimerRef.current = window.setTimeout(() => setIsSleepy(true), 90000);
+    return () => {
+      if (sleepyTimerRef.current !== null) window.clearTimeout(sleepyTimerRef.current);
+    };
+  }, [sending, compacting, composerActive, reaction, messages.length, activeTaskId]);
+
+  useEffect(() => {
+    return () => {
+      if (reactionTimerRef.current !== null) window.clearTimeout(reactionTimerRef.current);
+      if (sleepyTimerRef.current !== null) window.clearTimeout(sleepyTimerRef.current);
+    };
+  }, []);
+
   let companionMood: MascotMood = lastReplyMood;
   let companionLabel = "";
-  if (pokeWhisper) {
-    companionMood = "happy";
-    companionLabel = pokeWhisper;
+  if (reaction) {
+    companionMood = reaction.mood;
+    companionLabel = reaction.label;
   } else if (compacting) {
     companionMood = "thinking";
     companionLabel = "compacting…";
@@ -377,18 +419,46 @@ export default function App() {
   } else if (composerActive) {
     companionMood = "listening";
     companionLabel = "listening";
+  } else if (isSleepy) {
+    companionMood = "sleepy";
+    companionLabel = "zzz…";
   }
 
   function handlePokeCompanion() {
-    const whispers = ["all ears", "ready!", "let's build"];
+    if (isSleepy) {
+      triggerReaction("surprised", "oh! ready", 2000);
+      return;
+    }
+
+    const now = Date.now();
+    rapidPokesRef.current = [...rapidPokesRef.current.filter((t) => now - t < 2500), now];
+    if (rapidPokesRef.current.length >= 3) {
+      rapidPokesRef.current = [];
+      const annoyed = ["hey, watch the velvet!", "careful, it's loaded!", "easy on the wand!"];
+      triggerReaction("oops", annoyed[pokeCountRef.current % annoyed.length], 2400);
+      pokeCountRef.current += 1;
+      return;
+    }
+
+    const whispers = [
+      "at your service",
+      "wand's warmed up",
+      "granting wishes",
+      "what's the play?",
+      "let's make magic",
+      "bibbidi-bobbidi-build",
+    ];
     const msg =
       contextTokens > 16000
         ? "want to /compact?"
         : whispers[pokeCountRef.current % whispers.length];
     pokeCountRef.current += 1;
-    setPokeWhisper(msg);
-    if (pokeTimerRef.current !== null) window.clearTimeout(pokeTimerRef.current);
-    pokeTimerRef.current = window.setTimeout(() => setPokeWhisper(null), 2000);
+    triggerReaction("happy", msg, 2200);
+  }
+
+  function handleCelebrateCompanion() {
+    rapidPokesRef.current = [];
+    triggerReaction("celebrate", "ta-da! ✨", 2200);
   }
 
   async function handleCompact(saveToProject = false) {
@@ -407,6 +477,7 @@ export default function App() {
         );
       }
       showToast(`Compacted ~${res.before_tokens} → ~${res.after_tokens} tok`);
+      triggerReaction("celebrate", "fresh memory!", 2600);
     } catch (err: any) {
       showToast(err?.message || "Compact failed");
     } finally {
@@ -592,9 +663,11 @@ export default function App() {
             companionMood={companionMood}
             companionLabel={companionLabel}
             onPokeCompanion={handlePokeCompanion}
+            onDoubleClickCompanion={handleCelebrateCompanion}
             onCopy={(txt) => {
               navigator.clipboard?.writeText(txt);
               showToast("Copied to clipboard");
+              triggerReaction("happy", "copied!", 1600);
             }}
           />
 
@@ -626,6 +699,7 @@ export default function App() {
                 api.stopTask(activeTaskId).catch(() => {});
               }
               abortRef.current?.abort();
+              triggerReaction("oops", "spell halted", 2000);
             }}
             onCompact={() => handleCompact(false)}
             onInputActivityChange={setComposerActive}
@@ -635,6 +709,7 @@ export default function App() {
               if (!activeTaskId) return null;
               const res = await api.uploadFile(activeTaskId, file);
               showToast(`Attached ${res.filename}`);
+              triggerReaction("surprised", "ooh, got it!", 2200);
               return { filename: res.filename, kind: res.kind, media_url: res.media_url };
             }}
           />

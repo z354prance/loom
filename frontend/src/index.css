@@ -476,6 +476,94 @@ html, body, #root {
   animation: fg-pixel-spark 0.9s steps(2, end) infinite;
 }
 
+@keyframes fg-celebrate-hop {
+  0%, 100% { transform: translateY(0px); }
+  20% { transform: translateY(-6px) scale(1.04); }
+  40% { transform: translateY(0px); }
+  60% { transform: translateY(-4px) scale(1.02); }
+  80% { transform: translateY(0px); }
+}
+
+@keyframes fg-startle-hop {
+  0% { transform: translateY(0px); }
+  25% { transform: translateY(-6px) scale(1.05); }
+  60% { transform: translateY(1px); }
+  100% { transform: translateY(0px); }
+}
+
+@keyframes fg-sleep-breathe {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(2px); }
+}
+
+@keyframes fg-zzz-float {
+  0% { opacity: 0; transform: translate(0px, 4px); }
+  25% { opacity: 1; transform: translate(2px, 0px); }
+  75% { opacity: 0.9; transform: translate(4px, -5px); }
+  100% { opacity: 0; transform: translate(6px, -9px); }
+}
+
+@keyframes fg-emote-pop {
+  0% { opacity: 0; transform: scale(0.4) translateY(3px); }
+  30% { opacity: 1; transform: scale(1.12) translateY(-1px); }
+  65% { opacity: 1; transform: scale(1) translateY(0px); }
+  100% { opacity: 1; transform: scale(1) translateY(0px); }
+}
+
+@keyframes fg-burst-1 {
+  0% { opacity: 1; transform: translate(0, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-14px, -11px) scale(0.4); }
+}
+@keyframes fg-burst-2 {
+  0% { opacity: 1; transform: translate(0, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-5px, -15px) scale(0.4); }
+}
+@keyframes fg-burst-3 {
+  0% { opacity: 1; transform: translate(0, 0) scale(1); }
+  100% { opacity: 0; transform: translate(11px, -12px) scale(0.4); }
+}
+@keyframes fg-burst-4 {
+  0% { opacity: 1; transform: translate(0, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-15px, 3px) scale(0.4); }
+}
+@keyframes fg-burst-5 {
+  0% { opacity: 1; transform: translate(0, 0) scale(1); }
+  100% { opacity: 0; transform: translate(13px, 4px) scale(0.4); }
+}
+@keyframes fg-burst-6 {
+  0% { opacity: 1; transform: translate(0, 0) scale(1); }
+  100% { opacity: 0; transform: translate(2px, -13px) scale(0.4); }
+}
+
+.fg-celebrate-hop {
+  animation: fg-celebrate-hop 680ms steps(4, end) 2;
+}
+
+.fg-startle-hop {
+  animation: fg-startle-hop 360ms steps(3, end) 1;
+}
+
+.fg-sleep-breathe {
+  animation: fg-sleep-breathe 3.4s steps(2, end) infinite;
+}
+
+.fg-zzz-float {
+  animation: fg-zzz-float 2.2s steps(5, end) infinite;
+}
+
+.fg-emote-pop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fg-emote-pop 280ms steps(3, end) 1;
+}
+
+.fg-burst-1 { animation: fg-burst-1 650ms ease-out forwards; }
+.fg-burst-2 { animation: fg-burst-2 620ms ease-out forwards; }
+.fg-burst-3 { animation: fg-burst-3 680ms ease-out forwards; }
+.fg-burst-4 { animation: fg-burst-4 600ms ease-out forwards; }
+.fg-burst-5 { animation: fg-burst-5 660ms ease-out forwards; }
+.fg-burst-6 { animation: fg-burst-6 700ms ease-out forwards; }
+
 
 
 

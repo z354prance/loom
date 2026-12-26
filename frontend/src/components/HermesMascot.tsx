@@ -7,15 +7,28 @@ export type MascotMood =
   | "working"
   | "streaming"
   | "happy"
+  | "celebrate"
+  | "surprised"
+  | "sleepy"
+  | "curious"
   | "oops";
 
 interface Props {
   size?: "sm" | "md" | "lg" | "companion" | "prompt";
   mood?: MascotMood;
   onClick?: () => void;
+  onDoubleClick?: () => void;
   title?: string;
 }
 
+/**
+ * Swap in additional bespoke pose sprites here whenever generated:
+ *   listening: "/sprites/fg-listening.png",
+ *   thinking:  "/sprites/fg-thinking.png",
+ *   working:   "/sprites/fg-working.png",
+ *   streaming: "/sprites/fg-streaming.png",
+ *   sleepy:    "/sprites/fg-sleepy.png",
+ */
 const SPRITE_URLS = {
   idle: "/sprites/fg-idle.png",
   happy: "/sprites/fg-happy.png",
@@ -32,17 +45,29 @@ function preloadSprites() {
   });
 }
 
-export function HermesMascot({ size = "lg", mood = "idle", onClick, title }: Props) {
+type IdleEmote = "glint" | "note" | null;
+
+export function HermesMascot({
+  size = "lg",
+  mood = "idle",
+  onClick,
+  onDoubleClick,
+  title,
+}: Props) {
   const isLg = size === "lg";
   const isCompanion = size === "companion";
   const isPrompt = size === "prompt";
   const isMd = size === "md";
   const px = isLg ? 116 : isCompanion ? 84 : isPrompt ? 56 : isMd ? 48 : 38;
+  const showOverlays = isLg || isCompanion;
 
   const [hovered, setHovered] = useState(false);
   const [poked, setPoked] = useState(false);
   const [loopFrame, setLoopFrame] = useState(false);
+  const [burstKey, setBurstKey] = useState(0);
+  const [idleEmote, setIdleEmote] = useState<IdleEmote>(null);
   const pokeTimerRef = useRef<number | null>(null);
+  const prevMoodRef = useRef<MascotMood>(mood);
 
   useEffect(() => {
     preloadSprites();
@@ -57,21 +82,46 @@ export function HermesMascot({ size = "lg", mood = "idle", onClick, title }: Pro
       setLoopFrame(false);
       return;
     }
-    const intervalMs = mood === "streaming" ? 400 : 520;
+    const intervalMs = mood === "streaming" ? 380 : 500;
     const id = window.setInterval(() => {
       setLoopFrame((f) => !f);
     }, intervalMs);
     return () => window.clearInterval(id);
   }, [mood]);
 
-  const effectiveMood: MascotMood = poked
+  // Trigger a wand sparkle burst whenever entering celebrate
+  useEffect(() => {
+    if (mood === "celebrate" && prevMoodRef.current !== "celebrate") {
+      setBurstKey((k) => k + 1);
+    }
+    prevMoodRef.current = mood;
+  }, [mood]);
+
+  // Spontaneous idle life: subtle wand glint or pixel music note every ~14s
+  useEffect(() => {
+    if (mood !== "idle" || hovered || poked || !showOverlays) {
+      setIdleEmote(null);
+      return;
+    }
+    let clearTimer: number | null = null;
+    const id = window.setInterval(() => {
+      setIdleEmote(Math.random() < 0.55 ? "glint" : "note");
+      clearTimer = window.setTimeout(() => setIdleEmote(null), 1800);
+    }, 14000);
+    return () => {
+      window.clearInterval(id);
+      if (clearTimer !== null) window.clearTimeout(clearTimer);
+    };
+  }, [mood, hovered, poked, showOverlays]);
+
+  const effectiveMood: MascotMood = poked && mood === "idle"
     ? "happy"
     : mood === "idle" && hovered
       ? "happy"
       : mood;
 
   const spriteSrc =
-    effectiveMood === "happy"
+    effectiveMood === "happy" || effectiveMood === "celebrate"
       ? SPRITE_URLS.happy
       : effectiveMood === "oops"
         ? SPRITE_URLS.oops
@@ -89,20 +139,30 @@ export function HermesMascot({ size = "lg", mood = "idle", onClick, title }: Pro
       ? "fg-talk-step"
       : effectiveMood === "working"
         ? "fg-cast-step"
-        : effectiveMood === "oops"
-          ? "fg-sigh-step"
-          : effectiveMood === "listening"
-            ? "translate-x-[1px]"
-            : effectiveMood === "happy"
-              ? "fg-poke-pop"
-              : "fg-idle-step";
+        : effectiveMood === "celebrate"
+          ? "fg-celebrate-hop"
+          : effectiveMood === "surprised"
+            ? "fg-startle-hop"
+            : effectiveMood === "sleepy"
+              ? "fg-sleep-breathe brightness-90"
+              : effectiveMood === "oops"
+                ? "fg-sigh-step"
+                : effectiveMood === "listening"
+                  ? "translate-x-[1px]"
+                  : effectiveMood === "happy"
+                    ? "fg-poke-pop"
+                    : "fg-idle-step";
 
   const glowClass =
     effectiveMood === "oops"
       ? "drop-shadow-[0_4px_12px_rgba(96,165,250,0.22)]"
-      : active || effectiveMood === "happy" || hovered || poked
-        ? "drop-shadow-[0_6px_18px_rgba(245,158,11,0.34)]"
-        : "drop-shadow-[0_4px_14px_rgba(147,51,234,0.28)]";
+      : effectiveMood === "sleepy"
+        ? "drop-shadow-[0_4px_10px_rgba(147,51,234,0.18)]"
+        : effectiveMood === "celebrate"
+          ? "drop-shadow-[0_6px_22px_rgba(251,191,36,0.48)]"
+          : active || effectiveMood === "happy" || effectiveMood === "surprised" || hovered || poked
+            ? "drop-shadow-[0_6px_18px_rgba(245,158,11,0.34)]"
+            : "drop-shadow-[0_4px_14px_rgba(147,51,234,0.28)]";
 
   const wrapClass = isLg
     ? `relative inline-flex items-center justify-center select-none shrink-0 transition-transform duration-150 ${
@@ -119,10 +179,18 @@ export function HermesMascot({ size = "lg", mood = "idle", onClick, title }: Pro
         }`;
 
   function handleClick() {
-    setPoked(true);
-    if (pokeTimerRef.current !== null) window.clearTimeout(pokeTimerRef.current);
-    pokeTimerRef.current = window.setTimeout(() => setPoked(false), 1600);
+    setBurstKey((k) => k + 1);
+    if (mood === "idle") {
+      setPoked(true);
+      if (pokeTimerRef.current !== null) window.clearTimeout(pokeTimerRef.current);
+      pokeTimerRef.current = window.setTimeout(() => setPoked(false), 1400);
+    }
     onClick?.();
+  }
+
+  function handleDoubleClick() {
+    setBurstKey((k) => k + 1);
+    onDoubleClick?.();
   }
 
   return (
@@ -134,6 +202,7 @@ export function HermesMascot({ size = "lg", mood = "idle", onClick, title }: Pro
       tabIndex={onClick ? 0 : undefined}
       title={title}
       onClick={onClick ? handleClick : undefined}
+      onDoubleClick={onDoubleClick ? handleDoubleClick : undefined}
       onKeyDown={
         onClick
           ? (e) => {
@@ -156,8 +225,59 @@ export function HermesMascot({ size = "lg", mood = "idle", onClick, title }: Pro
         className={`fg-sprite w-full h-full object-contain pointer-events-none ${motionClass}`}
       />
 
-      {/* Crisp 16-bit pixel overlays for extra mood clarity */}
-      {effectiveMood === "thinking" && (isLg || isCompanion) && (
+      {/* Wand-tip pixel sparkle burst (on click, double-click, or celebrate) */}
+      {burstKey > 0 && showOverlays && (
+        <svg
+          key={burstKey}
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          viewBox="0 0 64 64"
+          fill="none"
+          aria-hidden="true"
+        >
+          <rect x="20" y="13" width="3" height="3" fill="#FEF08A" className="fg-burst-1" />
+          <rect x="21" y="13" width="2" height="2" fill="#F59E0B" className="fg-burst-2" />
+          <rect x="20" y="14" width="3" height="3" fill="#C084FC" className="fg-burst-3" />
+          <rect x="21" y="14" width="2" height="2" fill="#FDE047" className="fg-burst-4" />
+          <rect x="19" y="13" width="2" height="2" fill="#FBBF24" className="fg-burst-5" />
+          <rect x="21" y="12" width="2" height="2" fill="#E9D5FF" className="fg-burst-6" />
+        </svg>
+      )}
+
+      {/* Ambient idle life micro-emotes */}
+      {effectiveMood === "idle" && idleEmote === "glint" && showOverlays && (
+        <svg
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          viewBox="0 0 64 64"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M19 6h1v3h3v1h-3v3h-1v-3h-3V9h3V6z"
+            fill="#FEF08A"
+            className="fg-emote-pop"
+          />
+        </svg>
+      )}
+
+      {effectiveMood === "idle" && idleEmote === "note" && showOverlays && (
+        <svg
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          viewBox="0 0 64 64"
+          fill="none"
+          aria-hidden="true"
+        >
+          <g className="fg-zzz-float">
+            <rect x="49" y="10" width="2" height="6" fill="#FDE68A" />
+            <rect x="49" y="8" width="5" height="2" fill="#FDE68A" />
+            <rect x="53" y="9" width="2" height="5" fill="#FDE68A" />
+            <rect x="47" y="14" width="3" height="2" fill="#F59E0B" />
+            <rect x="51" y="13" width="3" height="2" fill="#F59E0B" />
+          </g>
+        </svg>
+      )}
+
+      {/* Mood-specific 16-bit pixel overlays */}
+      {effectiveMood === "thinking" && showOverlays && (
         <svg
           className="absolute inset-0 w-full h-full pointer-events-none"
           viewBox="0 0 64 64"
@@ -170,7 +290,7 @@ export function HermesMascot({ size = "lg", mood = "idle", onClick, title }: Pro
         </svg>
       )}
 
-      {effectiveMood === "working" && (isLg || isCompanion) && (
+      {effectiveMood === "working" && showOverlays && (
         <svg
           className="absolute inset-0 w-full h-full pointer-events-none"
           viewBox="0 0 64 64"
@@ -178,13 +298,27 @@ export function HermesMascot({ size = "lg", mood = "idle", onClick, title }: Pro
           aria-hidden="true"
         >
           <rect x="20" y="9" width="2" height="2" fill="#FEF08A" className="fg-pixel-spark" />
-          <rect x="26" y="13" width="2" height="2" fill="#F59E0B" className="fg-pixel-spark" style={{ animationDelay: "180ms" }} />
-          <rect x="18" y="16" width="2" height="2" fill="#FDE047" className="fg-pixel-spark" style={{ animationDelay: "320ms" }} />
-          <rect x="23" y="6" width="2" height="2" fill="#FBBF24" className="fg-pixel-spark" style={{ animationDelay: "460ms" }} />
+          <rect x="26" y="13" width="2" height="2" fill="#C084FC" className="fg-pixel-spark" style={{ animationDelay: "160ms" }} />
+          <rect x="17" y="16" width="2" height="2" fill="#F59E0B" className="fg-pixel-spark" style={{ animationDelay: "300ms" }} />
+          <rect x="23" y="5" width="2" height="2" fill="#FDE047" className="fg-pixel-spark" style={{ animationDelay: "440ms" }} />
+          <rect x="14" y="11" width="2" height="2" fill="#E9D5FF" className="fg-pixel-spark" style={{ animationDelay: "580ms" }} />
         </svg>
       )}
 
-      {effectiveMood === "listening" && (isLg || isCompanion) && (
+      {effectiveMood === "streaming" && showOverlays && (
+        <svg
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          viewBox="0 0 64 64"
+          fill="none"
+          aria-hidden="true"
+        >
+          <rect x="46" y="14" width="2" height="2" fill="#FEF08A" className="fg-pixel-spark" />
+          <rect x="50" y="11" width="2" height="2" fill="#F59E0B" className="fg-pixel-spark" style={{ animationDelay: "200ms" }} />
+          <rect x="54" y="14" width="2" height="2" fill="#FDE047" className="fg-pixel-spark" style={{ animationDelay: "400ms" }} />
+        </svg>
+      )}
+
+      {effectiveMood === "listening" && showOverlays && (
         <svg
           className="absolute inset-0 w-full h-full pointer-events-none"
           viewBox="0 0 64 64"
@@ -192,10 +326,11 @@ export function HermesMascot({ size = "lg", mood = "idle", onClick, title }: Pro
           aria-hidden="true"
         >
           <rect x="48" y="14" width="2" height="2" fill="#FDE68A" className="fg-pixel-spark" />
+          <rect x="51" y="11" width="2" height="2" fill="#F59E0B" className="fg-pixel-spark" style={{ animationDelay: "300ms" }} />
         </svg>
       )}
 
-      {effectiveMood === "happy" && (isLg || isCompanion) && (
+      {effectiveMood === "happy" && showOverlays && (
         <svg
           className="absolute inset-0 w-full h-full pointer-events-none"
           viewBox="0 0 64 64"
@@ -209,6 +344,78 @@ export function HermesMascot({ size = "lg", mood = "idle", onClick, title }: Pro
           />
           <rect x="17" y="6" width="2" height="2" fill="#FDE047" className="fg-pixel-spark" style={{ animationDelay: "220ms" }} />
           <rect x="52" y="16" width="2" height="2" fill="#F59E0B" className="fg-pixel-spark" style={{ animationDelay: "380ms" }} />
+        </svg>
+      )}
+
+      {effectiveMood === "celebrate" && showOverlays && (
+        <svg
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          viewBox="0 0 64 64"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path d="M47 5h2v2h2v2h-2v2h-2V9h-2V7h2V5z" fill="#FEF08A" className="fg-pixel-spark" />
+          <path d="M12 10h2v2h2v2h-2v2h-2v-2h-2v-2h2v-2z" fill="#C084FC" className="fg-pixel-spark" style={{ animationDelay: "180ms" }} />
+          <rect x="54" y="13" width="3" height="3" fill="#F59E0B" className="fg-pixel-spark" style={{ animationDelay: "280ms" }} />
+          <rect x="26" y="3" width="2" height="2" fill="#FDE047" className="fg-pixel-spark" style={{ animationDelay: "380ms" }} />
+          <rect x="16" y="21" width="2" height="2" fill="#E9D5FF" className="fg-pixel-spark" style={{ animationDelay: "460ms" }} />
+          <rect x="50" y="21" width="2" height="2" fill="#FBBF24" className="fg-pixel-spark" style={{ animationDelay: "520ms" }} />
+        </svg>
+      )}
+
+      {/* Pixel "!" alert emote bubble */}
+      {effectiveMood === "surprised" && showOverlays && (
+        <svg
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          viewBox="0 0 64 64"
+          fill="none"
+          aria-hidden="true"
+        >
+          <g className="fg-emote-pop">
+            <rect x="44" y="3" width="13" height="14" fill="#080808" stroke="#FBBF24" strokeWidth="1.5" />
+            <rect x="49" y="5" width="3" height="6" fill="#FEF08A" />
+            <rect x="49" y="13" width="3" height="2" fill="#F59E0B" />
+          </g>
+        </svg>
+      )}
+
+      {/* Pixel "?" curious emote bubble */}
+      {effectiveMood === "curious" && showOverlays && (
+        <svg
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          viewBox="0 0 64 64"
+          fill="none"
+          aria-hidden="true"
+        >
+          <g className="fg-emote-pop">
+            <rect x="44" y="3" width="13" height="14" fill="#080808" stroke="#F59E0B" strokeWidth="1.5" />
+            <rect x="48" y="5" width="5" height="2" fill="#FEF08A" />
+            <rect x="51" y="7" width="2" height="2" fill="#FEF08A" />
+            <rect x="49" y="9" width="3" height="2" fill="#FEF08A" />
+            <rect x="49" y="13" width="3" height="2" fill="#F59E0B" />
+          </g>
+        </svg>
+      )}
+
+      {/* Floating pixel "Z z" sleepy overlay */}
+      {effectiveMood === "sleepy" && showOverlays && (
+        <svg
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          viewBox="0 0 64 64"
+          fill="none"
+          aria-hidden="true"
+        >
+          <g className="fg-zzz-float">
+            <rect x="45" y="12" width="5" height="1.5" fill="#C4B5FD" />
+            <rect x="47" y="13.5" width="2" height="1.5" fill="#C4B5FD" />
+            <rect x="45" y="15" width="5" height="1.5" fill="#C4B5FD" />
+          </g>
+          <g className="fg-zzz-float" style={{ animationDelay: "900ms" }}>
+            <rect x="51" y="5" width="7" height="2" fill="#E9D5FF" />
+            <rect x="54" y="7" width="2" height="2" fill="#E9D5FF" />
+            <rect x="52" y="9" width="2" height="1.5" fill="#E9D5FF" />
+            <rect x="51" y="10.5" width="7" height="2" fill="#E9D5FF" />
+          </g>
         </svg>
       )}
     </span>

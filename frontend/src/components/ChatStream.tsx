@@ -26,6 +26,7 @@ interface Props {
   companionMood: MascotMood;
   companionLabel?: string;
   onPokeCompanion?: () => void;
+  onDoubleClickCompanion?: () => void;
   onCopy: (text: string) => void;
 }
 
@@ -59,6 +60,7 @@ export function ChatStream({
   companionMood,
   companionLabel = "",
   onPokeCompanion,
+  onDoubleClickCompanion,
   onCopy
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -218,7 +220,8 @@ export function ChatStream({
               size="lg"
               mood={companionMood}
               onClick={onPokeCompanion}
-              title="Fairy Godfather · click to say hi"
+              onDoubleClick={onDoubleClickCompanion}
+              title="Fairy Godfather · click or double-click"
             />
           </div>
           <div className="text-xs tracking-wider text-[#737373]">
@@ -251,7 +254,8 @@ export function ChatStream({
                 size="lg"
                 mood={companionMood}
                 onClick={onPokeCompanion}
-                title="Fairy Godfather · click to say hi"
+                onDoubleClick={onDoubleClickCompanion}
+                title="Fairy Godfather · click or double-click"
               />
             </div>
             {companionLabel && (
