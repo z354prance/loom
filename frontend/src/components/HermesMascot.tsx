@@ -26,33 +26,33 @@ interface Props {
 }
 
 const CANVAS_SIZE = 256;
-const DEG = Math.PI / 180;
 
-// Articulated joint pivots in 256x256 rig coordinate space
-const PIVOT = {
-  head: { x: 144, y: 49 },
-  wandArm: { x: 129, y: 69 },
-  leftArm: { x: 173, y: 69 },
-  coatL: { x: 120, y: 136 },
-  coatR: { x: 172, y: 138 },
-  wandTipLocal: { x: 75, y: 146 },
-} as const;
-
-const RIG_URLS = {
-  torso: "/sprites/rig/rig-torso.png",
-  coatL: "/sprites/rig/rig-coat-l.png",
-  coatR: "/sprites/rig/rig-coat-r.png",
-  armLeft: "/sprites/rig/rig-arm-left.png",
-  armWand: "/sprites/rig/rig-arm-wand.png",
-  headIdle: "/sprites/rig/rig-head-idle.png",
-  headBlink: "/sprites/rig/rig-head-blink.png",
-  headTalk: "/sprites/rig/rig-head-talk.png",
-  headHappy: "/sprites/rig/rig-head-happy.png",
+const SPRITE_URLS = {
+  idle: "/sprites/fg-idle-1.png",
+  blink: "/sprites/fg-idle-blink.png",
+  talk1: "/sprites/fg-talk-1.png",
+  talk2: "/sprites/fg-talk-2.png",
+  thinking: "/sprites/fg-thinking.png",
+  obsidian: "/sprites/fg-obsidian-1.png",
+  hindsight: "/sprites/fg-hindsight-1.png",
+  happy: "/sprites/fg-happy.png",
   oops: "/sprites/fg-oops.png",
 } as const;
 
-type RigKey = keyof typeof RIG_URLS;
-type HeadKey = "headIdle" | "headBlink" | "headTalk" | "headHappy";
+type SpriteKey = keyof typeof SPRITE_URLS;
+
+// Exact wand-tip coordinates in 256x256 space for each whole pose
+const WAND_TIP: Record<SpriteKey, { x: number; y: number }> = {
+  idle: { x: 75, y: 146 },
+  blink: { x: 75, y: 146 },
+  talk1: { x: 57, y: 74 },
+  talk2: { x: 57, y: 74 },
+  thinking: { x: 60, y: 148 },
+  obsidian: { x: 42, y: 62 },
+  hindsight: { x: 56, y: 52 },
+  happy: { x: 61, y: 44 },
+  oops: { x: 77, y: 68 },
+};
 
 const URGENT_MOODS = new Set<MascotMood>(["happy", "celebrate", "oops", "surprised"]);
 const MIN_MOOD_DWELL_MS = 700;
@@ -69,40 +69,17 @@ interface Particle {
   orbit: number;
 }
 
-const rigCache: Partial<Record<RigKey, HTMLImageElement>> = {};
+const spriteCache: Partial<Record<SpriteKey, HTMLImageElement>> = {};
 let cacheLoaded = false;
 
-function preloadRig(onLoad: () => void) {
-  if (typeof window === "undefined") return;
-  if (!cacheLoaded) {
-    cacheLoaded = true;
-    (Object.keys(RIG_URLS) as RigKey[]).forEach((k) => {
-      const img = new Image();
-      img.onload = onLoad;
-      img.src = RIG_URLS[k];
-      rigCache[k] = img;
-    });
-  }
-}
-
-function drawPart(
-  ctx: CanvasRenderingContext2D,
-  key: RigKey,
-  pivotX: number,
-  pivotY: number,
-  angleDeg: number,
-  floatY: number,
-  extraY = 0,
-  alpha = 1
-) {
-  const img = rigCache[key];
-  if (!img || !img.complete || img.naturalWidth === 0 || alpha <= 0.01) return;
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.translate(pivotX, pivotY + floatY + extraY);
-  if (angleDeg !== 0) ctx.rotate(angleDeg * DEG);
-  ctx.drawImage(img, -pivotX, -pivotY);
-  ctx.restore();
+function preloadSprites() {
+  if (typeof window === "undefined" || cacheLoaded) return;
+  cacheLoaded = true;
+  (Object.keys(SPRITE_URLS) as SpriteKey[]).forEach((k) => {
+    const img = new Image();
+    img.src = SPRITE_URLS[k];
+    spriteCache[k] = img;
+  });
 }
 
 function lerpSmooth(cur: number, target: number, speed: number, dt: number): number {
@@ -136,13 +113,14 @@ export function HermesMascot({
   const burstCountRef = useRef<number>(0);
 
   useEffect(() => {
-    preloadRig(() => {});
+    preloadSprites();
     return () => {
       if (pokeTimerRef.current !== null) window.clearTimeout(pokeTimerRef.current);
       if (dwellTimerRef.current !== null) window.clearTimeout(dwellTimerRef.current);
     };
   }, []);
 
+  // Calm mood hysteresis: instant clicks/reactions, 700ms dwell on stream/tool phase changes
   useEffect(() => {
     if (dwellTimerRef.current !== null) {
       window.clearTimeout(dwellTimerRef.current);
@@ -170,11 +148,11 @@ export function HermesMascot({
   useEffect(() => {
     moodRef.current = effectiveMood;
     if (effectiveMood === "happy" || effectiveMood === "celebrate") {
-      burstCountRef.current += 10;
+      burstCountRef.current += 12;
     }
   }, [effectiveMood]);
 
-  // 60 FPS Live2D-style articulated spring rig + live wand-tip particle emitter
+  // 60 FPS whole-sprite renderer: zero cutouts/seams, silky cross-fades, live wand magic
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -185,20 +163,22 @@ export function HermesMascot({
     let lastTime = performance.now();
     const startTime = lastTime;
 
-    // Continuous spring-interpolated joint state
+    let fromKey: SpriteKey = "idle";
+    let toKey: SpriteKey = "idle";
+    let blend = 1;
+    let fadeDur = 0.28;
+
     let floatY = 0;
-    let headAngle = 0;
-    let wandArmAngle = 0;
-    let leftArmAngle = 0;
-    let coatLAngle = 0;
-    let coatRAngle = 0;
-    let oopsAlpha = 0;
+    let tipX = WAND_TIP.idle.x;
+    let tipY = WAND_TIP.idle.y;
 
-    // Natural eye-blink scheduler
-    let nextBlinkAt = 3.2 + Math.random() * 2.5;
+    let nextBlinkAt = 3.4 + Math.random() * 2.6;
     let blinkEndAt = -1;
+    let lastTalkFlip = 0;
+    let talkFrame = false;
+    let lastSyncFlip = 0;
+    let syncFrame = false;
 
-    // Live wand-tip magic particles
     const particles: Particle[] = [];
     let spawnAcc = 0;
 
@@ -209,97 +189,77 @@ export function HermesMascot({
       const t = (now - startTime) / 1000;
       const m = moodRef.current;
 
-      // Mood target poses + organic breathing
       const isCast =
         m === "cast-obsidian" ||
         m === "cast-hindsight" ||
         m === "cast-sync" ||
         m === "working";
-      const floatSpeed = isCast ? 2.4 : m === "sleepy" ? 1.15 : m === "streaming" ? 2.6 : 1.75;
-      const floatAmp = isCast ? 6.0 : m === "sleepy" ? 2.5 : m === "streaming" ? 3.2 : 4.5;
-      const targetFloatY = Math.sin(t * floatSpeed) * floatAmp;
-      // 90° phase-lagged cloth sway feels genuinely weightless
-      const clothLag = Math.cos(t * floatSpeed);
 
-      let targetHead = Math.sin(t * 1.1) * 1.8;
-      let targetWand = Math.sin(t * 1.45) * 2.5;
-      let targetLeft = Math.cos(t * 1.3) * 2.0;
-      let targetCoatL = -clothLag * 2.4 + Math.sin(t * 2.3) * 0.8;
-      let targetCoatR = clothLag * 2.4 + Math.cos(t * 2.1) * 0.8;
-      let targetOops = 0;
+      // Smooth pure vertical levitation (zero rocking, zero cutout seams)
+      const floatSpeed = isCast ? 2.2 : m === "sleepy" ? 1.1 : m === "streaming" ? 2.3 : 1.65;
+      const floatAmp = isCast ? 5.5 : m === "sleepy" ? 2.5 : m === "streaming" ? 3.0 : 4.5;
+      floatY = lerpSmooth(floatY, Math.sin(t * floatSpeed) * floatAmp, 5.5, dt);
 
-      if (m === "listening") {
-        targetHead = 3.5 + Math.sin(t * 1.8) * 1.5;
-        targetWand = 10 + Math.sin(t * 1.9) * 2.0;
-        targetLeft = -6 + Math.sin(t * 1.6) * 1.5;
-      } else if (m === "thinking" || m === "curious") {
-        targetHead = 6.5 + Math.sin(t * 1.0) * 2.2;
-        targetWand = 8 + Math.sin(t * 1.2) * 3.0;
-        targetLeft = -24 + Math.sin(t * 1.1) * 2.5;
-      } else if (m === "streaming") {
-        targetHead = Math.sin(t * 4.4) * 3.4 + 1.5;
-        targetWand = 24 + Math.sin(t * 3.8) * 6.5;
-        targetLeft = -14 + Math.sin(t * 3.2 + 0.7) * 5.0;
-      } else if (isCast) {
-        targetHead = 2.0 + Math.sin(t * 2.0) * 1.8;
-        targetWand = 44 + Math.sin(t * 3.2) * 5.5;
-        targetLeft = -10 + Math.sin(t * 2.4) * 3.0;
-        targetCoatL = -clothLag * 4.0 + Math.sin(t * 3.4) * 1.2;
-        targetCoatR = clothLag * 4.0 + Math.cos(t * 3.1) * 1.2;
-      } else if (m === "happy" || m === "celebrate") {
-        targetHead = 3.0 + Math.sin(t * 5.0) * 2.5;
-        targetWand = 34 + Math.sin(t * 5.6) * 6.0;
-        targetLeft = -18 + Math.sin(t * 5.0) * 4.0;
-      } else if (m === "surprised") {
-        targetHead = -3.0;
-        targetWand = 28;
-        targetLeft = -14;
-      } else if (m === "sleepy") {
-        targetHead = -8.5 + Math.sin(t * 1.0) * 2.2;
-        targetWand = -5 + Math.sin(t * 0.9) * 1.5;
-        targetLeft = 2;
-        targetCoatL = -clothLag * 1.8;
-        targetCoatR = clothLag * 1.8;
-      } else if (m === "oops") {
-        targetOops = 1;
-      }
-
-      // Smooth exponential damping (infinite in-between frames!)
-      floatY = lerpSmooth(floatY, targetFloatY, 5.5, dt);
-      headAngle = lerpSmooth(headAngle, targetHead, 6.0, dt);
-      wandArmAngle = lerpSmooth(wandArmAngle, targetWand, 5.0, dt);
-      leftArmAngle = lerpSmooth(leftArmAngle, targetLeft, 5.0, dt);
-      coatLAngle = lerpSmooth(coatLAngle, targetCoatL, 4.2, dt);
-      coatRAngle = lerpSmooth(coatRAngle, targetCoatR, 4.2, dt);
-      oopsAlpha = lerpSmooth(oopsAlpha, targetOops, 8.0, dt);
-
-      // Periodic natural eye blink
+      // Periodic natural eye blink while idle / listening
       if (t >= nextBlinkAt && blinkEndAt < 0) {
-        blinkEndAt = t + 0.14;
-        nextBlinkAt = t + 3.6 + Math.random() * 2.8;
+        blinkEndAt = t + 0.135;
+        nextBlinkAt = t + 3.6 + Math.random() * 2.6;
       }
       const isBlinking = blinkEndAt > 0 && t < blinkEndAt;
       if (blinkEndAt > 0 && t >= blinkEndAt) blinkEndAt = -1;
 
-      let headKey: HeadKey = "headIdle";
-      if (m === "sleepy" || isBlinking) {
-        headKey = "headBlink";
-      } else if (m === "happy" || m === "celebrate") {
-        headKey = "headHappy";
-      } else if (m === "streaming") {
-        headKey = Math.sin(t * 14) > 0 ? "headTalk" : "headIdle";
-      } else if (m === "surprised") {
-        headKey = "headTalk";
+      if (m === "streaming" && now - lastTalkFlip > 360) {
+        lastTalkFlip = now;
+        talkFrame = !talkFrame;
+      }
+      if (m === "cast-sync" && now - lastSyncFlip > 1600) {
+        lastSyncFlip = now;
+        syncFrame = !syncFrame;
       }
 
-      // Compute live rotated wand-tip coordinates for exact particle emission
-      const rad = wandArmAngle * DEG;
-      const wx = PIVOT.wandTipLocal.x - PIVOT.wandArm.x;
-      const wy = PIVOT.wandTipLocal.y - PIVOT.wandArm.y;
-      const tipX = PIVOT.wandArm.x + wx * Math.cos(rad) - wy * Math.sin(rad);
-      const tipY = PIVOT.wandArm.y + floatY + wx * Math.sin(rad) + wy * Math.cos(rad);
+      let desiredKey: SpriteKey = "idle";
+      if (m === "happy" || m === "celebrate") {
+        desiredKey = "happy";
+      } else if (m === "oops") {
+        desiredKey = "oops";
+      } else if (m === "thinking" || m === "curious" || m === "working") {
+        desiredKey = "thinking";
+      } else if (m === "sleepy") {
+        desiredKey = "blink";
+      } else if (m === "streaming") {
+        desiredKey = talkFrame ? "talk2" : "talk1";
+      } else if (m === "surprised") {
+        desiredKey = "talk1";
+      } else if (m === "cast-obsidian") {
+        desiredKey = "obsidian";
+      } else if (m === "cast-hindsight") {
+        desiredKey = "hindsight";
+      } else if (m === "cast-sync") {
+        desiredKey = syncFrame ? "hindsight" : "obsidian";
+      } else {
+        desiredKey = isBlinking ? "blink" : "idle";
+      }
 
-      // Emit mood-matched wand particles
+      if (desiredKey !== toKey) {
+        fromKey = toKey;
+        toKey = desiredKey;
+        blend = 0;
+        const blinkSwap = desiredKey === "blink" || fromKey === "blink";
+        const talkSwap =
+          (desiredKey === "talk1" || desiredKey === "talk2") &&
+          (fromKey === "talk1" || fromKey === "talk2");
+        fadeDur = blinkSwap ? 0.075 : talkSwap ? 0.14 : 0.28;
+      }
+
+      if (blend < 1) {
+        blend = Math.min(1, blend + dt / fadeDur);
+      }
+
+      // Smoothly glide the live wand-tip particle emitter between pose coordinates
+      const targetTip = WAND_TIP[toKey];
+      tipX = lerpSmooth(tipX, targetTip.x, 7.5, dt);
+      tipY = lerpSmooth(tipY, targetTip.y + floatY, 7.5, dt);
+
       const spawnRate = isCast ? 24 : m === "happy" || m === "celebrate" ? 18 : m === "streaming" ? 12 : 4.5;
       spawnAcc += dt * spawnRate;
 
@@ -315,7 +275,7 @@ export function HermesMascot({
                 : ["#fde047", "#f59e0b", "#fef08a"];
 
       const spawnParticle = (burst = false) => {
-        if (particles.length >= 42) return;
+        if (particles.length >= 44) return;
         const a = Math.random() * Math.PI * 2;
         const spd = burst ? 26 + Math.random() * 44 : isCast ? 14 + Math.random() * 24 : 7 + Math.random() * 14;
         particles.push({
@@ -340,47 +300,46 @@ export function HermesMascot({
         spawnParticle(true);
       }
 
-      // Draw frame with crisp 16-bit pixel sampling
+      // Draw crisp whole sprites with smooth cross-fade
       ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
       ctx.imageSmoothingEnabled = false;
 
-      const rigAlpha = Math.max(0, 1 - oopsAlpha);
-      if (rigAlpha > 0.01) {
-        drawPart(ctx, "coatL", PIVOT.coatL.x, PIVOT.coatL.y, coatLAngle, floatY, 0, rigAlpha);
-        drawPart(ctx, "coatR", PIVOT.coatR.x, PIVOT.coatR.y, coatRAngle, floatY, 0, rigAlpha);
-        drawPart(ctx, "torso", 0, 0, 0, floatY, 0, rigAlpha);
-        drawPart(ctx, "armLeft", PIVOT.leftArm.x, PIVOT.leftArm.y, leftArmAngle, floatY, 0, rigAlpha);
-        drawPart(ctx, "armWand", PIVOT.wandArm.x, PIVOT.wandArm.y, wandArmAngle, floatY, 0, rigAlpha);
-        drawPart(ctx, headKey, PIVOT.head.x, PIVOT.head.y, headAngle, floatY, 0, rigAlpha);
+      const drawY = Math.round(floatY);
+      const fromImg = spriteCache[fromKey];
+      const toImg = spriteCache[toKey];
 
-        // Live radial wand-tip magic glow
-        const glowRadius = isCast ? 24 + Math.sin(t * 7) * 5 : m === "streaming" ? 16 + Math.sin(t * 6) * 3 : 11;
-        const glowColor =
-          m === "cast-obsidian"
-            ? "rgba(192, 132, 252, 0.72)"
-            : m === "cast-hindsight"
-              ? "rgba(34, 211, 238, 0.7)"
-              : m === "cast-sync"
-                ? Math.sin(t * 4) > 0
-                  ? "rgba(192, 132, 252, 0.7)"
-                  : "rgba(34, 211, 238, 0.7)"
-                : "rgba(251, 191, 36, 0.55)";
-
-        const grad = ctx.createRadialGradient(tipX, tipY, 0, tipX, tipY, glowRadius);
-        grad.addColorStop(0, glowColor);
-        grad.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.save();
-        ctx.globalAlpha = rigAlpha;
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(tipX, tipY, glowRadius, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+      if (blend < 1 && fromImg?.complete && fromImg.naturalWidth > 0 && fromKey !== toKey) {
+        ctx.globalAlpha = 1 - blend;
+        ctx.drawImage(fromImg, 0, drawY);
       }
-
-      if (oopsAlpha > 0.01) {
-        drawPart(ctx, "oops", 0, 0, 0, floatY * 0.5, 0, oopsAlpha);
+      if (toImg?.complete && toImg.naturalWidth > 0) {
+        ctx.globalAlpha = blend;
+        ctx.drawImage(toImg, 0, drawY);
       }
+      ctx.globalAlpha = 1;
+
+      // Soft breathing radial wand-tip magic glow
+      const glowRadius = isCast ? 24 + Math.sin(t * 7) * 5 : m === "streaming" ? 16 + Math.sin(t * 6) * 3 : 11;
+      const glowColor =
+        m === "cast-obsidian"
+          ? "rgba(192, 132, 252, 0.7)"
+          : m === "cast-hindsight"
+            ? "rgba(34, 211, 238, 0.68)"
+            : m === "cast-sync"
+              ? Math.sin(t * 4) > 0
+                ? "rgba(192, 132, 252, 0.68)"
+                : "rgba(34, 211, 238, 0.68)"
+              : m === "oops"
+                ? "rgba(148, 163, 184, 0.25)"
+                : "rgba(251, 191, 36, 0.5)";
+
+      const grad = ctx.createRadialGradient(tipX, tipY, 0, tipX, tipY, glowRadius);
+      grad.addColorStop(0, glowColor);
+      grad.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(tipX, tipY, glowRadius, 0, Math.PI * 2);
+      ctx.fill();
 
       // Update & draw 60 FPS magic particles
       for (let i = particles.length - 1; i >= 0; i--) {
