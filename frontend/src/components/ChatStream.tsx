@@ -218,7 +218,7 @@ export function ChatStream({
               size="lg"
               mood={companionMood}
               onClick={onPokeCompanion}
-              title="Hermes"
+              title="Fairy Godfather · click to say hi"
             />
           </div>
           <div className="text-xs tracking-wider text-[#737373]">
@@ -244,18 +244,18 @@ export function ChatStream({
     <div className="relative flex-1 min-h-0 flex flex-col">
       <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
         <div className="max-w-4xl mx-auto w-full flex items-start gap-2 sm:gap-3">
-          {/* Sticky top-left Hermes companion (92px, matches empty state) */}
-          <div className="hidden sm:flex flex-col items-center gap-1.5 shrink-0 sticky top-2 pt-1 w-[96px] select-none z-20">
+          {/* Sticky top-left Fairy Godfather companion (116px, matches empty state) */}
+          <div className="hidden sm:flex flex-col items-center gap-1.5 shrink-0 sticky top-2 pt-1 w-[116px] select-none z-20">
             <div ref={companionRef}>
               <HermesMascot
                 size="lg"
                 mood={companionMood}
                 onClick={onPokeCompanion}
-                title="Hermes"
+                title="Fairy Godfather · click to say hi"
               />
             </div>
             {companionLabel && (
-              <span className="text-[10px] tracking-wider text-amber-400/90 text-center leading-tight max-w-[96px]">
+              <span className="text-[10px] tracking-wider text-amber-400/90 text-center leading-tight max-w-[116px]">
                 {companionLabel}
               </span>
             )}

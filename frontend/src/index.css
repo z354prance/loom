@@ -413,6 +413,69 @@ html, body, #root {
   animation: bubble-open 440ms cubic-bezier(0.22, 1, 0.36, 1) 360ms both;
 }
 
+/* 16-bit Fairy Godfather pixel-art sprite styling & stepped micro-animations */
+.fg-sprite {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+@keyframes fg-idle-step {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-2px); }
+}
+
+@keyframes fg-talk-step {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-3px); }
+}
+
+@keyframes fg-cast-step {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-2px) scale(1.03); }
+}
+
+@keyframes fg-sigh-step {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(2px); }
+}
+
+@keyframes fg-poke-pop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.07) translateY(-3px); }
+  100% { transform: scale(1) translateY(0px); }
+}
+
+@keyframes fg-pixel-spark {
+  0%, 100% { opacity: 0.25; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+
+.fg-idle-step {
+  animation: fg-idle-step 1.8s steps(2, end) infinite;
+}
+
+.fg-talk-step {
+  animation: fg-talk-step 0.8s steps(2, end) infinite;
+}
+
+.fg-cast-step {
+  animation: fg-cast-step 0.52s steps(2, end) infinite;
+}
+
+.fg-sigh-step {
+  animation: fg-sigh-step 2s steps(2, end) infinite;
+}
+
+.fg-poke-pop {
+  animation: fg-poke-pop 320ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.fg-pixel-spark {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fg-pixel-spark 0.9s steps(2, end) infinite;
+}
+
 
 
 
