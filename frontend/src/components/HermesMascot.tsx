@@ -44,70 +44,15 @@ type SpriteKey = keyof typeof SPRITE_URLS;
 
 const URGENT_MOODS = new Set<MascotMood>(["happy", "celebrate", "oops", "surprised"]);
 const MIN_MOOD_DWELL_MS = 900;
-const CANVAS_SIZE = 256;
-const COAT_START_Y = 144;
-const FPS_STEP_MS = 1000 / 12; // 12 FPS crisp pixel-locked animation
 
-const imageCache: Partial<Record<SpriteKey, HTMLImageElement>> = {};
-let cacheInitialized = false;
-
-function ensureImageCache(onLoad?: () => void) {
-  if (typeof window === "undefined") return;
-  if (!cacheInitialized) {
-    cacheInitialized = true;
-    (Object.keys(SPRITE_URLS) as SpriteKey[]).forEach((key) => {
-      const img = new Image();
-      img.decoding = "async";
-      img.onload = () => onLoad?.();
-      img.src = SPRITE_URLS[key];
-      imageCache[key] = img;
-    });
-  }
-}
-
-function drawRippledSprite(
-  ctx: CanvasRenderingContext2D,
-  img: HTMLImageElement,
-  t: number,
-  yOff: number,
-  waveAmp: number,
-  alpha: number
-) {
-  if (!img.complete || img.naturalWidth === 0 || alpha <= 0.01) return;
-  ctx.imageSmoothingEnabled = false;
-  ctx.globalAlpha = Math.min(1, Math.max(0, alpha));
-
-  // Upper body/head/arms/wand: crisp and undistorted
-  ctx.drawImage(
-    img,
-    0,
-    0,
-    CANVAS_SIZE,
-    COAT_START_Y,
-    0,
-    yOff,
-    CANVAS_SIZE,
-    COAT_START_Y
-  );
-
-  // Lower billowing coat hems: 2px horizontal strips with pixel-snapped traveling wave
-  const stripH = 2;
-  const waveSpan = CANVAS_SIZE - COAT_START_Y;
-  for (let sy = COAT_START_Y; sy < CANVAS_SIZE; sy += stripH) {
-    const frac = (sy - COAT_START_Y) / waveSpan;
-    const dx = Math.round(Math.sin(t * 2.6 - frac * 3.4) * frac * waveAmp);
-    ctx.drawImage(
-      img,
-      0,
-      sy,
-      CANVAS_SIZE,
-      stripH,
-      dx,
-      sy + yOff,
-      CANVAS_SIZE,
-      stripH
-    );
-  }
+let spritesPreloaded = false;
+function preloadSprites() {
+  if (spritesPreloaded || typeof window === "undefined") return;
+  spritesPreloaded = true;
+  Object.values(SPRITE_URLS).forEach((src) => {
+    const img = new Image();
+    img.src = src;
+  });
 }
 
 export function HermesMascot({
@@ -130,34 +75,21 @@ export function HermesMascot({
   const [settledMood, setSettledMood] = useState<MascotMood>(mood);
   const [frameTick, setFrameTick] = useState(0);
   const [blinking, setBlinking] = useState(false);
-
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const pokeTimerRef = useRef<number | null>(null);
   const dwellTimerRef = useRef<number | null>(null);
   const lastMoodChangeRef = useRef<number>(Date.now());
   const frameTickRef = useRef<number>(0);
 
-  // Smooth in-canvas cross-fade refs
-  const activeLayerRef = useRef<SpriteKey>("idle1");
-  const fromLayerRef = useRef<SpriteKey>("idle1");
-  const toLayerRef = useRef<SpriteKey>("idle1");
-  const blendRef = useRef<number>(1);
-  const fadeDurRef = useRef<number>(0.24);
-  const waveAmpRef = useRef<number>(2.2);
-  const floatAmpRef = useRef<number>(3.5);
-  const dirtyRef = useRef<boolean>(true);
-
   useEffect(() => {
-    ensureImageCache(() => {
-      dirtyRef.current = true;
-    });
+    preloadSprites();
     return () => {
       if (pokeTimerRef.current !== null) window.clearTimeout(pokeTimerRef.current);
       if (dwellTimerRef.current !== null) window.clearTimeout(dwellTimerRef.current);
     };
   }, []);
 
-  // Mood hysteresis: immediate user reactions, 900ms dwell for streaming/tool phase shifts
+  // Mood hysteresis: user-triggered reactions happen immediately,
+  // while streaming/tool phase shifts respect a minimum 900ms dwell time
   useEffect(() => {
     if (dwellTimerRef.current !== null) {
       window.clearTimeout(dwellTimerRef.current);
@@ -183,7 +115,7 @@ export function HermesMascot({
   const effectiveMood: MascotMood =
     poked && settledMood === "idle" ? "happy" : settledMood;
 
-  // Phase-locked frame-by-frame timers
+  // Phase-locked, calm frame-by-frame timers (no cross-pose strobing)
   useEffect(() => {
     setFrameTick(0);
     frameTickRef.current = 0;
@@ -199,6 +131,7 @@ export function HermesMascot({
     } else if (effectiveMood === "cast-sync") {
       intervalMs = 1400;
     } else if (effectiveMood === "idle" || effectiveMood === "listening") {
+      // Exact half-period of the 3.6s vertical hover animation
       intervalMs = 1800;
     }
 
@@ -210,7 +143,7 @@ export function HermesMascot({
     return () => window.clearInterval(id);
   }, [effectiveMood]);
 
-  // Natural periodic eye blink (only while resting on idle1)
+  // Natural periodic eye blink (only while resting on idle1, never clashing with coat motion)
   useEffect(() => {
     if (effectiveMood !== "idle" && effectiveMood !== "listening") {
       setBlinking(false);
@@ -278,81 +211,27 @@ export function HermesMascot({
     activeLayer = blinking ? "blink" : frameTick % 2 === 0 ? "idle1" : "idle2";
   }
 
-  // Push latest target layer & motion parameters to the 12 FPS canvas loop
-  useEffect(() => {
-    waveAmpRef.current = isCasting
-      ? 3.0
-      : effectiveMood === "sleepy" || effectiveMood === "oops"
-        ? 1.2
-        : 2.2;
-    floatAmpRef.current = isCasting
-      ? 4.5
-      : effectiveMood === "streaming"
-        ? 2.5
-        : effectiveMood === "sleepy"
-          ? 2.0
-          : 3.5;
-
-    if (activeLayer !== activeLayerRef.current) {
-      fromLayerRef.current = toLayerRef.current;
-      toLayerRef.current = activeLayer;
-      activeLayerRef.current = activeLayer;
-      blendRef.current = 0;
-      fadeDurRef.current = blinking ? 0.08 : 0.24;
-      dirtyRef.current = true;
-    }
-  }, [activeLayer, blinking, effectiveMood, isCasting]);
-
-  // 12 FPS pixel-locked canvas renderer with continuous coat wave & smooth cross-fade
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    let rafId = 0;
-    let lastDraw = 0;
-    const startTime = performance.now();
-
-    const render = (now: number) => {
-      rafId = window.requestAnimationFrame(render);
-      if (!dirtyRef.current && now - lastDraw < FPS_STEP_MS) return;
-
-      const dt = lastDraw === 0 ? 0.083 : Math.min(0.25, (now - lastDraw) / 1000);
-      lastDraw = now;
-      dirtyRef.current = false;
-
-      if (blendRef.current < 1) {
-        blendRef.current = Math.min(1, blendRef.current + dt / fadeDurRef.current);
-      }
-
-      const t = (now - startTime) / 1000;
-      const yOff = Math.round(Math.sin(t * 1.8) * floatAmpRef.current);
-      const waveAmp = waveAmpRef.current;
-      const blend = blendRef.current;
-
-      ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-
-      const fromImg = imageCache[fromLayerRef.current];
-      const toImg = imageCache[toLayerRef.current];
-
-      if (blend < 1 && fromImg && fromLayerRef.current !== toLayerRef.current) {
-        drawRippledSprite(ctx, fromImg, t, yOff, waveAmp, 1 - blend);
-      }
-      if (toImg) {
-        drawRippledSprite(ctx, toImg, t, yOff, waveAmp, blend);
-      }
-      ctx.globalAlpha = 1;
-    };
-
-    rafId = window.requestAnimationFrame(render);
-    return () => window.cancelAnimationFrame(rafId);
-  }, []);
-
   const active =
     effectiveMood === "thinking" ||
     isCasting ||
     effectiveMood === "streaming";
+
+  const motionClass =
+    effectiveMood === "streaming"
+      ? "fg-talk-step"
+      : isCasting
+        ? "fg-cast-step"
+        : effectiveMood === "celebrate"
+          ? "fg-celebrate-hop"
+          : effectiveMood === "surprised"
+            ? "fg-startle-hop"
+            : effectiveMood === "sleepy"
+              ? "fg-sleep-breathe brightness-90"
+              : effectiveMood === "oops"
+                ? "fg-sigh-step"
+                : effectiveMood === "happy"
+                  ? "fg-poke-pop"
+                  : "fg-idle-step";
 
   const glowClass =
     effectiveMood === "cast-obsidian"
@@ -364,7 +243,7 @@ export function HermesMascot({
           : effectiveMood === "oops"
             ? "drop-shadow-[0_4px_12px_rgba(96,165,250,0.22)]"
             : effectiveMood === "sleepy"
-              ? "drop-shadow-[0_4px_10px_rgba(147,51,234,0.18)] brightness-90"
+              ? "drop-shadow-[0_4px_10px_rgba(147,51,234,0.18)]"
               : effectiveMood === "celebrate"
                 ? "drop-shadow-[0_5px_20px_rgba(251,191,36,0.42)]"
                 : active || effectiveMood === "happy" || effectiveMood === "surprised" || hovered || poked
@@ -381,6 +260,14 @@ export function HermesMascot({
             ? "border-amber-400/55 shadow-[0_0_12px_rgba(245,158,11,0.22)]"
             : "border-purple-500/35"
         }`;
+
+  const fadeClass = blinking
+    ? "transition-opacity duration-75 ease-out"
+    : effectiveMood === "idle" || effectiveMood === "listening" || effectiveMood === "cast-sync"
+      ? "transition-opacity duration-500 ease-in-out"
+      : effectiveMood === "streaming"
+        ? "transition-opacity duration-150 ease-in-out"
+        : "transition-opacity duration-300 ease-in-out";
 
   function handleClick() {
     if (settledMood === "idle") {
@@ -415,12 +302,23 @@ export function HermesMascot({
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      <canvas
-        ref={canvasRef}
-        width={CANVAS_SIZE}
-        height={CANVAS_SIZE}
-        className="fg-sprite w-full h-full pointer-events-none"
-      />
+      {/* Stacked preloaded sprite layers for silky zero-flicker animation */}
+      <span className={`relative block w-full h-full pointer-events-none ${motionClass}`}>
+        {(Object.keys(SPRITE_URLS) as SpriteKey[]).map((key) => (
+          <img
+            key={key}
+            src={SPRITE_URLS[key]}
+            alt={key === activeLayer ? "Fairy Godfather" : ""}
+            aria-hidden={key === activeLayer ? undefined : "true"}
+            width={px}
+            height={px}
+            draggable={false}
+            className={`fg-sprite absolute inset-0 w-full h-full object-contain ${fadeClass} ${
+              key === activeLayer ? "opacity-100" : "opacity-0"
+            }`}
+          />
+        ))}
+      </span>
     </span>
   );
 }
