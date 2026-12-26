@@ -66,7 +66,7 @@ function CodeBlock({ className, children }: { className?: string; children: Reac
 
 function transformHermesMedia(md: string): string {
   return md.replace(
-    /MEDIA:\/opt\/data\/([^\s)'"`]+?\.(?:png|jpe?g|webp|gif|svg))/gi,
+    /MEDIA:\/(?:opt\/data|Users\/[^/\s]+\/\.hermes|home\/[^/\s]+\/\.hermes)\/([^\s)'"`]+?\.(?:png|jpe?g|webp|gif|svg))/gi,
     (_, relPath: string) => {
       const encoded = relPath
         .split("/")

@@ -16,18 +16,48 @@ export function Composer({ sending, onSend, onStop, onUpload }: Props) {
   const [uploading, setUploading] = useState(false);
   const [snippets, setSnippets] = useState<Snippet[]>([]);
   const [recording, setRecording] = useState(false);
+  const [selectedIdx, setSelectedIdx] = useState(0);
+  const [snippetDismissed, setSnippetDismissed] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const recRef = useRef<any>(null);
 
   useEffect(() => {
     api.listSnippets().then(setSnippets).catch(() => {});
   }, []);
 
-  const slashQuery = text.startsWith("/") && !text.includes("\n") && !text.includes(" ") ? text.slice(1).toLowerCase() : null;
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [text]);
+
+  const slashQuery =
+    text.startsWith("/") && !text.includes("\n") && !text.includes(" ")
+      ? text.slice(1).toLowerCase()
+      : null;
+
   const matchingSnippets =
-    slashQuery !== null
-      ? snippets.filter((s) => s.command.toLowerCase().startsWith(slashQuery) || s.label.toLowerCase().includes(slashQuery))
+    slashQuery !== null && !snippetDismissed
+      ? snippets.filter(
+          (s) =>
+            s.command.toLowerCase().startsWith(slashQuery) ||
+            s.label.toLowerCase().includes(slashQuery)
+        )
       : [];
+
+  useEffect(() => {
+    setSelectedIdx(0);
+    if (slashQuery === null) setSnippetDismissed(false);
+  }, [slashQuery]);
+
+  function applySnippet(s: Snippet) {
+    setText(`${s.prompt} `);
+    setSelectedIdx(0);
+    setSnippetDismissed(false);
+    textareaRef.current?.focus();
+  }
 
   function toggleVoice() {
     if (recording && recRef.current) {
@@ -57,7 +87,9 @@ export function Composer({ sending, onSend, onStop, onUpload }: Props) {
     rec.start();
   }
 
-  const hasSpeech = typeof window !== "undefined" && Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
+  const hasSpeech =
+    typeof window !== "undefined" &&
+    Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
 
   async function handleFiles(files: FileList | File[]) {
     const list = Array.from(files);
@@ -82,6 +114,7 @@ export function Composer({ sending, onSend, onStop, onUpload }: Props) {
     const attached = [...attachments];
     setText("");
     setAttachments([]);
+    setSnippetDismissed(false);
     onSend(promptToSend, attached);
   }
 
@@ -100,27 +133,37 @@ export function Composer({ sending, onSend, onStop, onUpload }: Props) {
             handleFiles(e.dataTransfer.files);
           }
         }}
-        className={`max-w-3xl mx-auto rounded-xl border bg-[var(--card)] p-3 space-y-2.5 bevel-panel composer-focus transition-all relative ${
+        className={`max-w-3xl mx-auto rounded-2xl border bg-[var(--card)] px-3.5 pt-3 pb-2.5 space-y-2 bevel-panel composer-focus transition-all relative ${
           dragging ? "border-[var(--primary)] ring-1 ring-[var(--primary)]" : "border-[var(--border)]"
         }`}
       >
         {matchingSnippets.length > 0 && (
-          <div className="absolute bottom-full left-0 right-0 mb-2 rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-xl p-1.5 space-y-0.5 z-20 max-h-48 overflow-y-auto">
-            {matchingSnippets.map((s) => (
-              <button
-                key={s.command}
-                type="button"
-                onClick={() => setText(`${s.prompt} `)}
-                className="w-full px-2.5 py-1.5 rounded-lg hover:bg-[var(--secondary)] text-left flex items-center justify-between gap-3 text-xs"
-              >
-                <span className="font-mono text-[var(--primary)] font-semibold">/{s.command}</span>
-                <span className="text-[var(--muted-foreground)] truncate flex-1">{s.label}</span>
-              </button>
-            ))}
+          <div className="absolute bottom-full left-0 right-0 mb-2 rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-xl p-1.5 space-y-0.5 z-20 max-h-52 overflow-y-auto">
+            {matchingSnippets.map((s, idx) => {
+              const active = idx === selectedIdx;
+              return (
+                <button
+                  key={s.command}
+                  type="button"
+                  onMouseEnter={() => setSelectedIdx(idx)}
+                  onClick={() => applySnippet(s)}
+                  className={`w-full px-2.5 py-1.5 rounded-lg text-left flex items-center justify-between gap-3 text-xs transition-colors ${
+                    active ? "bg-[var(--primary)]/14 text-[var(--foreground)]" : "hover:bg-[var(--secondary)]"
+                  }`}
+                >
+                  <span className="font-mono text-[var(--primary)] font-semibold shrink-0">/{s.command}</span>
+                  <span className="text-[var(--muted-foreground)] truncate flex-1">{s.label}</span>
+                  {active && (
+                    <span className="font-mono text-[10px] text-[var(--muted-foreground)] shrink-0">↵</span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         )}
+
         {(attachments.length > 0 || uploading) && (
-          <div className="flex flex-wrap items-center gap-2 pb-1">
+          <div className="flex flex-wrap items-center gap-2 pb-0.5">
             {attachments.map((att, idx) => (
               <div
                 key={`${att.filename}-${idx}`}
@@ -129,7 +172,7 @@ export function Composer({ sending, onSend, onStop, onUpload }: Props) {
                 {att.kind === "image" && att.media_url ? (
                   <img src={att.media_url} alt={att.filename} className="w-6 h-6 rounded object-cover" />
                 ) : (
-                  <span className="px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono text-[11px] text-[var(--muted-foreground)]">
+                  <span className="px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono text-[10px] text-[var(--muted-foreground)]">
                     DOC
                   </span>
                 )}
@@ -149,7 +192,8 @@ export function Composer({ sending, onSend, onStop, onUpload }: Props) {
         )}
 
         <textarea
-          rows={2}
+          ref={textareaRef}
+          rows={1}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onPaste={(e) => {
@@ -168,21 +212,39 @@ export function Composer({ sending, onSend, onStop, onUpload }: Props) {
             }
           }}
           onKeyDown={(e) => {
+            if (matchingSnippets.length > 0) {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setSelectedIdx((i) => (i + 1) % matchingSnippets.length);
+                return;
+              }
+              if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setSelectedIdx((i) => (i - 1 + matchingSnippets.length) % matchingSnippets.length);
+                return;
+              }
+              if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+                e.preventDefault();
+                applySnippet(matchingSnippets[selectedIdx] || matchingSnippets[0]);
+                return;
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setSnippetDismissed(true);
+                return;
+              }
+            }
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               submit();
             }
           }}
-          placeholder="Message Hermes (has Hindsight memory + Obsidian /vault)..."
-          className="w-full bg-transparent text-sm text-[var(--foreground)] placeholder-[var(--placeholder)] resize-none focus:outline-none leading-relaxed"
+          placeholder="Message Hermes..."
+          className="w-full min-h-[28px] max-h-[200px] overflow-y-auto bg-transparent text-sm text-[var(--foreground)] placeholder-[var(--placeholder)] resize-none focus:outline-none leading-relaxed"
         />
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
-          <div className="flex items-center gap-2 min-w-0 font-mono text-[11px] text-[var(--muted-foreground)]">
-            <span className="truncate">Type / for snippets · Ctrl+V to paste images</span>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0 ml-auto">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1 min-w-0">
             <input
               ref={fileRef}
               type="file"
@@ -196,7 +258,7 @@ export function Composer({ sending, onSend, onStop, onUpload }: Props) {
             <button
               onClick={() => fileRef.current?.click()}
               title="Attach file, PDF, or image"
-              className="p-1.5 rounded-lg hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+              className="p-1.5 rounded-lg hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
@@ -219,11 +281,19 @@ export function Composer({ sending, onSend, onStop, onUpload }: Props) {
                 </svg>
               </button>
             )}
+            {!text && attachments.length === 0 && (
+              <span className="ml-1 font-mono text-[11px] text-[var(--muted-foreground)]/60 truncate hidden sm:inline">
+                / snippets
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
             {sending ? (
               <button
                 onClick={onStop}
                 title="Stop generating"
-                className="w-7 h-7 rounded-lg bg-[var(--error)]/20 text-[var(--error)] border border-[var(--error)]/40 hover:opacity-90 flex items-center justify-center shrink-0"
+                className="w-7 h-7 rounded-lg bg-[var(--error)]/20 text-[var(--error)] border border-[var(--error)]/40 hover:opacity-90 flex items-center justify-center shrink-0 transition-opacity"
               >
                 <span className="w-2.5 h-2.5 rounded-sm bg-[var(--error)]" />
               </button>
@@ -232,7 +302,7 @@ export function Composer({ sending, onSend, onStop, onUpload }: Props) {
                 onClick={submit}
                 disabled={uploading || (!text.trim() && attachments.length === 0)}
                 title="Send (Enter)"
-                className="w-7 h-7 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 disabled:opacity-40 flex items-center justify-center shrink-0"
+                className="w-7 h-7 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 disabled:opacity-35 flex items-center justify-center shrink-0 transition-opacity"
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14M12 5l7 7-7 7" />

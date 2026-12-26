@@ -63,18 +63,41 @@ export function ChatStream({
   const scrollRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef(true);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [showScrollBtn, setShowScrollBtn] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
   const hasTts = typeof window !== "undefined" && "speechSynthesis" in window;
 
   useEffect(() => {
     return () => {
       window.speechSynthesis?.cancel();
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
     };
   }, []);
 
   function handleScroll() {
     const el = scrollRef.current;
     if (!el) return;
-    isNearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    isNearBottomRef.current = nearBottom;
+    setShowScrollBtn(!nearBottom);
+  }
+
+  function jumpToBottom() {
+    const el = scrollRef.current;
+    if (!el) return;
+    isNearBottomRef.current = true;
+    setShowScrollBtn(false);
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }
+
+  function handleCopyClick(msgId: string, content: string) {
+    onCopy(content);
+    setCopiedId(msgId);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopiedId((cur) => (cur === msgId ? null : cur));
+    }, 1800);
   }
 
   function toggleSpeak(msgId: string, content: string) {
@@ -112,36 +135,30 @@ export function ChatStream({
   if (messages.length === 0) {
     return (
       <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-4 sm:px-6 py-6">
-        <div className="max-w-3xl mx-auto h-full flex flex-col justify-center py-8 space-y-5">
-          <div className="p-5 rounded-2xl border hermes-welcome bevel-panel flex flex-col sm:flex-row items-center gap-5">
+        <div className="max-w-2xl mx-auto h-full flex flex-col justify-center items-center py-8 space-y-6">
+          <div className="flex flex-col items-center text-center space-y-3">
             <HermesMascot size="lg" mood="idle" />
-            <div className="space-y-2 text-center sm:text-left min-w-0">
-              <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--primary)]">
-                Hermes Agent // Loom Cockpit
-              </div>
-              <h2 className="text-lg font-semibold tracking-tight">Ready when you are.</h2>
-              <p className="text-xs text-[var(--muted-foreground)] leading-relaxed">
-                Ask anything, build apps, or organize notes — Hermes coordinates tools, Obsidian, and Hindsight memory.
+            <div className="space-y-1">
+              <h2 className="text-xl font-semibold tracking-tight text-[var(--foreground)]">
+                What are we working on?
+              </h2>
+              <p className="text-xs text-[var(--muted-foreground)] max-w-md">
+                Hermes has your Hindsight memory, Obsidian vault, and live app preview ready.
               </p>
-              <div className="flex flex-wrap justify-center sm:justify-start gap-1.5 pt-1 font-mono text-[11px]">
-                <span className="px-2 py-0.5 rounded-md border border-amber-500/25 bg-amber-500/10 text-amber-300">Hindsight MCP</span>
-                <span className="px-2 py-0.5 rounded-md border border-amber-500/25 bg-amber-500/10 text-amber-300">Obsidian /vault</span>
-                <span className="px-2 py-0.5 rounded-md border border-amber-500/25 bg-amber-500/10 text-amber-300">Live /preview/</span>
-              </div>
             </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full">
             {STARTERS.map((s) => (
               <button
                 key={s.title}
                 onClick={() => onStarterPrompt(s.prompt)}
-                className="group text-left p-3.5 rounded-xl border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]/50 transition-colors space-y-1 bevel-panel"
+                className="group text-left p-3.5 rounded-xl border border-[var(--border)] bg-[var(--card)]/80 hover:bg-[var(--card)] hover:border-[var(--primary)]/45 transition-all space-y-1"
               >
-                <div className="text-xs font-semibold flex items-center justify-between gap-2">
+                <div className="text-xs font-semibold flex items-center justify-between gap-2 text-[var(--foreground)]">
                   <span>{s.title}</span>
                   <span className="font-mono text-[var(--primary)] opacity-0 group-hover:opacity-100 transition-opacity">❯</span>
                 </div>
-                <div className="text-[11px] font-mono text-[var(--muted-foreground)]">{s.sub}</div>
+                <div className="text-[11px] text-[var(--muted-foreground)]">{s.sub}</div>
               </button>
             ))}
           </div>
@@ -151,15 +168,16 @@ export function ChatStream({
   }
 
   return (
-    <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-5">
+    <div className="relative flex-1 min-h-0 flex flex-col">
+      <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-5">
       {messages.map((msg, idx) => {
         if (msg.role === "user") {
           return (
             <div
               key={msg.id}
-              className={`max-w-3xl mx-auto ${idx > 0 ? "pt-4 border-t border-[var(--border)]/60" : ""}`}
+              className={`max-w-3xl mx-auto ${idx > 0 ? "pt-2" : ""}`}
             >
-              <div className="flex items-start gap-2.5 text-sm leading-relaxed">
+              <div className="rounded-xl border border-[var(--border)]/70 bg-[var(--card)]/70 px-4 py-2.5 flex items-start gap-2.5 text-sm leading-relaxed">
                 <span className="font-mono font-bold text-amber-400 select-none shrink-0 mt-0.5">❯</span>
                 <div className="whitespace-pre-wrap text-[var(--foreground)] min-w-0 flex-1">{msg.content}</div>
               </div>
@@ -246,10 +264,14 @@ export function ChatStream({
 
               <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                 <button
-                  onClick={() => onCopy(msg.content)}
-                  className="px-2 py-1 rounded-md hover:bg-[var(--secondary)] text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  onClick={() => handleCopyClick(msg.id, msg.content)}
+                  className={`px-2 py-1 rounded-md hover:bg-[var(--secondary)] text-xs transition-colors ${
+                    copiedId === msg.id
+                      ? "text-[var(--success)]"
+                      : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  }`}
                 >
-                  Copy
+                  {copiedId === msg.id ? "Copied ✓" : "Copy"}
                 </button>
                 {hasTts && (
                   <button
@@ -349,6 +371,17 @@ export function ChatStream({
             )}
           </div>
         </div>
+      )}
+      </div>
+
+      {showScrollBtn && (
+        <button
+          onClick={jumpToBottom}
+          className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)]/95 hover:border-[var(--primary)]/50 text-xs font-mono text-[var(--foreground)] shadow-lg backdrop-blur-sm transition-colors flex items-center gap-1.5 z-10"
+        >
+          <span>Jump to latest</span>
+          <span className="text-[var(--primary)]">↓</span>
+        </button>
       )}
     </div>
   );

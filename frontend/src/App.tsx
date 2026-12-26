@@ -376,8 +376,12 @@ export default function App() {
       <TopHud
         status={status}
         activeTask={activeTask}
+        canvasOpen={canvasOpen}
+        canExport={messages.length > 0}
         onToggleSidebar={() => setSidebarOpen((v) => !v)}
         onToggleCanvas={() => setCanvasOpen((v) => !v)}
+        onOpenPreview={() => setCanvasOpen(true)}
+        onExport={exportMarkdown}
         onOpenAnalytics={() => { setSettingsTab("analytics"); setSettingsOpen(true); }}
         onOpenSettings={() => { setSettingsTab("general"); setSettingsOpen(true); }}
         onOpenCmd={() => setCmdOpen(true)}
@@ -424,34 +428,6 @@ export default function App() {
         />
 
         <main className="flex-1 flex flex-col min-w-0 relative">
-          <div className="shrink-0 h-10 px-5 border-b border-[var(--border)] bg-[var(--background)]/80 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 min-w-0">
-              <h1 className="text-xs font-semibold tracking-tight truncate">{activeTask?.title || "Loom"}</h1>
-              {activeTask?.preview_url && (
-                <button
-                  onClick={() => setCanvasOpen(true)}
-                  className="px-2 py-0.5 rounded-md border border-[var(--success)]/35 bg-[var(--success)]/10 text-[var(--success)] text-[10px] font-mono uppercase tracking-wider shrink-0"
-                >
-                  Live Preview
-                </button>
-              )}
-            </div>
-            <div className="flex items-center gap-2.5 shrink-0">
-              <span className="text-[11px] font-mono text-[var(--muted-foreground)] truncate hidden sm:block">
-                {activeTask?.route_label || "Hermes · Ready"}
-              </span>
-              {messages.length > 0 && (
-                <button
-                  onClick={exportMarkdown}
-                  title="Export chat as Markdown"
-                  className="px-2 py-0.5 rounded-lg border border-[var(--border)] hover:border-[var(--primary)]/45 text-[11px] font-mono text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
-                >
-                  Export .md
-                </button>
-              )}
-            </div>
-          </div>
-
           <ChatStream
             messages={messages}
             sending={sending}
