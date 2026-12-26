@@ -194,7 +194,7 @@ export function Composer({
           handleFiles(e.dataTransfer.files);
         }
       }}
-      className={`shrink-0 border-t px-5 sm:px-8 pt-2.5 pb-3 bg-[#000000] relative transition-colors ${
+      className={`shrink-0 border-t px-5 sm:px-8 pt-2.5 safe-bottom bg-[#000000] relative transition-colors ${
         dragging ? "border-amber-400 bg-amber-500/[0.04]" : "border-[#1f1f1f]"
       }`}
     >
@@ -299,7 +299,7 @@ export function Composer({
             }
           }}
           placeholder="ask hermes anything… (/compact, /review, /vault)"
-          className="flex-1 min-h-[24px] max-h-[180px] overflow-y-auto bg-transparent text-sm text-white placeholder-[#525252] resize-none focus:outline-none leading-relaxed"
+          className="flex-1 min-h-[24px] max-h-[180px] overflow-y-auto bg-transparent text-[16px] sm:text-sm text-white placeholder-[#525252] resize-none focus:outline-none leading-relaxed"
         />
 
         <div className="flex items-center gap-2 shrink-0 text-xs mt-0.5">
