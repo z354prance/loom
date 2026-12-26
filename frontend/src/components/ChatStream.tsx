@@ -14,6 +14,7 @@ export function inferMessageMood(content: string, toolCount: number): MascotMood
 }
 
 interface Props {
+  taskId: string | null;
   messages: Message[];
   sending: boolean;
   streamingText: string;
@@ -46,6 +47,7 @@ function formatToolName(raw: string): string {
 }
 
 export function ChatStream({
+  taskId,
   messages,
   sending,
   streamingText,
@@ -62,6 +64,7 @@ export function ChatStream({
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastUserMsgRef = useRef<HTMLDivElement>(null);
   const prevLenRef = useRef(messages.length);
+  const scrolledTaskRef = useRef<string | null>(null);
   const emptyMascotRef = useRef<HTMLDivElement>(null);
   const companionRef = useRef<HTMLDivElement>(null);
   const lastEmptyRectRef = useRef<DOMRect | null>(null);
@@ -168,6 +171,17 @@ export function ChatStream({
     setSpeakingId(msgId);
     window.speechSynthesis.speak(utter);
   }
+
+  // Scroll to the most recent message once when opening or switching into an existing chat
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!taskId || messages.length === 0 || !el) return;
+    if (scrolledTaskRef.current !== taskId) {
+      el.scrollTop = el.scrollHeight;
+      setShowScrollBtn(false);
+      scrolledTaskRef.current = taskId;
+    }
+  }, [taskId, messages.length]);
 
   // Scroll your new prompt to the top so you can read Hermes's answer from the beginning
   useEffect(() => {

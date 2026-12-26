@@ -579,6 +579,7 @@ export default function App() {
 
         <main className="flex-1 flex flex-col min-w-0 relative">
           <ChatStream
+            taskId={activeTaskId}
             messages={messages}
             sending={sending}
             streamingText={streamingText}
