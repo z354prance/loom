@@ -66,7 +66,6 @@ export function HermesMascot({
 
   const [hovered, setHovered] = useState(false);
   const [poked, setPoked] = useState(false);
-  const [loopFrame, setLoopFrame] = useState(false);
   const [burstKey, setBurstKey] = useState(0);
   const [idleEmote, setIdleEmote] = useState<IdleEmote>(null);
   const pokeTimerRef = useRef<number | null>(null);
@@ -78,24 +77,6 @@ export function HermesMascot({
       if (pokeTimerRef.current !== null) window.clearTimeout(pokeTimerRef.current);
     };
   }, []);
-
-  // Classic 2-frame JRPG talking / casting loop during streaming, working & magic casts
-  useEffect(() => {
-    const isCasting =
-      mood === "working" ||
-      mood === "cast-obsidian" ||
-      mood === "cast-hindsight" ||
-      mood === "cast-sync";
-    if (mood !== "streaming" && !isCasting) {
-      setLoopFrame(false);
-      return;
-    }
-    const intervalMs = mood === "streaming" ? 380 : isCasting && mood !== "working" ? 460 : 500;
-    const id = window.setInterval(() => {
-      setLoopFrame((f) => !f);
-    }, intervalMs);
-    return () => window.clearInterval(id);
-  }, [mood]);
 
   // Trigger a wand sparkle burst whenever entering celebrate
   useEffect(() => {
@@ -134,14 +115,23 @@ export function HermesMascot({
     effectiveMood === "cast-hindsight" ||
     effectiveMood === "cast-sync";
 
-  const spriteSrc =
+  const activeLayer: keyof typeof SPRITE_URLS =
     effectiveMood === "happy" || effectiveMood === "celebrate"
-      ? SPRITE_URLS.happy
+      ? "happy"
       : effectiveMood === "oops"
-        ? SPRITE_URLS.oops
-        : (effectiveMood === "streaming" || isCasting) && loopFrame
-          ? SPRITE_URLS.happy
-          : SPRITE_URLS.idle;
+        ? "oops"
+        : "idle";
+
+  const auraColor =
+    effectiveMood === "cast-obsidian"
+      ? "rgba(168, 85, 247, 0.65)"
+      : effectiveMood === "cast-hindsight"
+        ? "rgba(34, 211, 238, 0.6)"
+        : effectiveMood === "cast-sync"
+          ? "rgba(192, 132, 252, 0.68)"
+          : effectiveMood === "working" || effectiveMood === "streaming"
+            ? "rgba(251, 191, 36, 0.5)"
+            : null;
 
   const active =
     effectiveMood === "thinking" ||
@@ -236,14 +226,38 @@ export function HermesMascot({
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      <img
-        src={spriteSrc}
-        alt="Fairy Godfather"
-        width={px}
-        height={px}
-        draggable={false}
-        className={`fg-sprite w-full h-full object-contain pointer-events-none ${motionClass}`}
-      />
+      {/* Soft breathing wand-tip magic aura when casting or streaming */}
+      {auraColor && showOverlays && (
+        <span
+          aria-hidden="true"
+          className="fg-wand-aura absolute pointer-events-none rounded-full"
+          style={{
+            left: "20%",
+            top: "14%",
+            width: "26%",
+            height: "26%",
+            background: `radial-gradient(circle, ${auraColor} 0%, transparent 72%)`,
+          }}
+        />
+      )}
+
+      {/* Stacked sprite layers cross-fade smoothly so pose changes never snap */}
+      <span className={`relative block w-full h-full pointer-events-none ${motionClass}`}>
+        {(Object.keys(SPRITE_URLS) as Array<keyof typeof SPRITE_URLS>).map((key) => (
+          <img
+            key={key}
+            src={SPRITE_URLS[key]}
+            alt={key === activeLayer ? "Fairy Godfather" : ""}
+            aria-hidden={key === activeLayer ? undefined : "true"}
+            width={px}
+            height={px}
+            draggable={false}
+            className={`fg-sprite absolute inset-0 w-full h-full object-contain transition-opacity duration-200 ease-out ${
+              key === activeLayer ? "opacity-100" : "opacity-0"
+            }`}
+          />
+        ))}
+      </span>
 
       {/* Wand-tip pixel sparkle burst (on click, double-click, or celebrate) */}
       {burstKey > 0 && showOverlays && (

@@ -451,29 +451,29 @@ html, body, #root {
 }
 
 .fg-idle-step {
-  animation: fg-idle-step 1.8s steps(2, end) infinite;
+  animation: fg-idle-step 3.2s ease-in-out infinite;
 }
 
 .fg-talk-step {
-  animation: fg-talk-step 0.8s steps(2, end) infinite;
+  animation: fg-talk-step 1.2s ease-in-out infinite;
 }
 
 .fg-cast-step {
-  animation: fg-cast-step 0.52s steps(2, end) infinite;
+  animation: fg-cast-step 1.1s ease-in-out infinite;
 }
 
 .fg-sigh-step {
-  animation: fg-sigh-step 2s steps(2, end) infinite;
+  animation: fg-sigh-step 2.8s ease-in-out infinite;
 }
 
 .fg-poke-pop {
-  animation: fg-poke-pop 320ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+  animation: fg-poke-pop 380ms cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
 
 .fg-pixel-spark {
   transform-box: fill-box;
   transform-origin: center;
-  animation: fg-pixel-spark 0.9s steps(2, end) infinite;
+  animation: fg-pixel-spark 1.4s ease-in-out infinite;
 }
 
 @keyframes fg-celebrate-hop {
@@ -536,25 +536,25 @@ html, body, #root {
 }
 
 .fg-celebrate-hop {
-  animation: fg-celebrate-hop 680ms steps(4, end) 2;
+  animation: fg-celebrate-hop 720ms cubic-bezier(0.22, 1, 0.36, 1) 2;
 }
 
 .fg-startle-hop {
-  animation: fg-startle-hop 360ms steps(3, end) 1;
+  animation: fg-startle-hop 400ms cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
 
 .fg-sleep-breathe {
-  animation: fg-sleep-breathe 3.4s steps(2, end) infinite;
+  animation: fg-sleep-breathe 3.8s ease-in-out infinite;
 }
 
 .fg-zzz-float {
-  animation: fg-zzz-float 2.2s steps(5, end) infinite;
+  animation: fg-zzz-float 2.6s ease-in-out infinite;
 }
 
 .fg-emote-pop {
   transform-box: fill-box;
   transform-origin: center;
-  animation: fg-emote-pop 280ms steps(3, end) 1;
+  animation: fg-emote-pop 320ms cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
 
 .fg-burst-1 { animation: fg-burst-1 650ms ease-out forwards; }
@@ -576,14 +576,23 @@ html, body, #root {
   50% { transform: translateY(-2.5px); }
 }
 
+@keyframes fg-aura-pulse {
+  0%, 100% { transform: scale(0.85); opacity: 0.45; }
+  50% { transform: scale(1.2); opacity: 0.9; }
+}
+
 .fg-spell-rise {
   transform-box: fill-box;
   transform-origin: center;
-  animation: fg-spell-rise 1.2s steps(5, end) infinite;
+  animation: fg-spell-rise 1.6s ease-in-out infinite;
 }
 
 .fg-rune-float {
-  animation: fg-rune-float 1.6s steps(3, end) infinite;
+  animation: fg-rune-float 2.2s ease-in-out infinite;
+}
+
+.fg-wand-aura {
+  animation: fg-aura-pulse 1.5s ease-in-out infinite;
 }
 
 
