@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { Attachment, Snippet, SystemStatus, Task } from "../types";
+import { HermesMascot, type MascotMood } from "./HermesMascot";
 
 interface Props {
   sending: boolean;
@@ -8,6 +9,8 @@ interface Props {
   status: SystemStatus | null;
   activeTask: Task | null;
   contextTokens: number;
+  lastReplyMood: MascotMood;
+  streamingPhase: "idle" | "thinking" | "working" | "streaming";
   onSend: (prompt: string, attachments: Attachment[]) => void;
   onStop: () => void;
   onCompact: () => void;
@@ -30,6 +33,8 @@ export function Composer({
   compacting,
   status,
   contextTokens,
+  lastReplyMood,
+  streamingPhase,
   onSend,
   onStop,
   onCompact,
@@ -45,9 +50,44 @@ export function Composer({
   const [recording, setRecording] = useState(false);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [snippetDismissed, setSnippetDismissed] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [pokeWhisper, setPokeWhisper] = useState<string | null>(null);
+  const pokeCountRef = useRef(0);
+  const pokeTimerRef = useRef<number | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const recRef = useRef<any>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pokeTimerRef.current !== null) window.clearTimeout(pokeTimerRef.current);
+    };
+  }, []);
+
+  function handlePoke() {
+    const whispers = ["all ears", "ready!", "let's build"];
+    const msg =
+      contextTokens > 16000
+        ? "want to /compact?"
+        : whispers[pokeCountRef.current % whispers.length];
+    pokeCountRef.current += 1;
+    setPokeWhisper(msg);
+    if (pokeTimerRef.current !== null) window.clearTimeout(pokeTimerRef.current);
+    pokeTimerRef.current = window.setTimeout(() => setPokeWhisper(null), 2000);
+    textareaRef.current?.focus();
+  }
+
+  const composerMood: MascotMood = pokeWhisper
+    ? "happy"
+    : compacting
+      ? "thinking"
+      : sending
+        ? streamingPhase === "idle"
+          ? "thinking"
+          : streamingPhase
+        : focused || text.length > 0
+          ? "listening"
+          : lastReplyMood;
 
   useEffect(() => {
     api.listSnippets().then(setSnippets).catch(() => {});
@@ -239,13 +279,28 @@ export function Composer({
         </div>
       )}
 
-      <div className="max-w-3xl mx-auto w-full flex items-start gap-2.5">
-        <span className="font-bold text-amber-400 select-none shrink-0 mt-0.5 text-sm">❯</span>
+      <div className="max-w-3xl mx-auto w-full flex items-center gap-2.5">
+        <div className="relative shrink-0 hidden sm:flex items-center">
+          {pokeWhisper && (
+            <div className="absolute bottom-full left-0 mb-1.5 px-2 py-0.5 border border-amber-500/45 bg-[#050505] text-[11px] text-amber-300 whitespace-nowrap pointer-events-none z-20">
+              {pokeWhisper}
+            </div>
+          )}
+          <HermesMascot
+            size="prompt"
+            mood={composerMood}
+            onClick={handlePoke}
+            title="Hermes"
+          />
+        </div>
+        <span className="font-bold text-amber-400 select-none shrink-0 text-sm">❯</span>
         <textarea
           ref={textareaRef}
           rows={1}
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           onPaste={(e) => {
             const items = e.clipboardData?.items;
             if (!items) return;

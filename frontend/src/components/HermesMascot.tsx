@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 
 export type MascotMood =
   | "idle"
+  | "listening"
   | "thinking"
   | "working"
   | "streaming"
@@ -9,15 +10,18 @@ export type MascotMood =
   | "oops";
 
 interface Props {
-  size?: "sm" | "md" | "lg" | "companion";
+  size?: "sm" | "md" | "lg" | "companion" | "prompt";
   mood?: MascotMood;
+  onClick?: () => void;
+  title?: string;
 }
 
-export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
+export function HermesMascot({ size = "lg", mood = "idle", onClick, title }: Props) {
   const isLg = size === "lg";
   const isCompanion = size === "companion";
+  const isPrompt = size === "prompt";
   const isMd = size === "md";
-  const px = isLg ? 92 : isCompanion ? 64 : isMd ? 42 : 34;
+  const px = isLg ? 92 : isCompanion ? 64 : isPrompt ? 46 : isMd ? 42 : 34;
   const active =
     mood === "thinking" || mood === "working" || mood === "streaming";
   const [hovered, setHovered] = useState(false);
@@ -42,14 +46,24 @@ export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
   const wingRClass =
     face === "streaming" || face === "working" ? "hermes-wing-r-soft" : "";
   const wingLTransform =
-    face === "happy" ? "rotate(3 27 46)" : undefined;
+    face === "happy"
+      ? "rotate(3 27 46)"
+      : face === "listening"
+        ? "rotate(2 27 46)"
+        : undefined;
   const wingRTransform =
-    face === "happy" ? "rotate(-3 69 46)" : undefined;
+    face === "happy"
+      ? "rotate(-3 69 46)"
+      : face === "listening"
+        ? "rotate(-2 69 46)"
+        : undefined;
 
   const wrapClass = isLg
     ? "relative inline-flex items-center justify-center mascot-float select-none shrink-0 drop-shadow-[0_6px_18px_rgba(245,158,11,0.28)]"
-    : isCompanion
-      ? `relative inline-flex items-center justify-center select-none shrink-0 transition-transform hover:scale-105 cursor-default ${
+    : isCompanion || isPrompt
+      ? `relative inline-flex items-center justify-center select-none shrink-0 transition-transform hover:scale-105 ${
+          onClick ? "cursor-pointer active:scale-95" : "cursor-default"
+        } ${
           active
             ? "drop-shadow-[0_4px_16px_rgba(245,158,11,0.38)]"
             : "drop-shadow-[0_4px_14px_rgba(245,158,11,0.22)]"
@@ -63,7 +77,21 @@ export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
   return (
     <span
       className={wrapClass}
-      aria-hidden="true"
+      aria-hidden={onClick ? undefined : "true"}
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      title={title}
+      onClick={onClick}
+      onKeyDown={
+        onClick
+          ? (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onClick();
+              }
+            }
+          : undefined
+      }
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
@@ -74,9 +102,15 @@ export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >
-        {/* Ambient golden halo for large & companion mascot */}
-        {(isLg || isCompanion) && (
-          <circle cx="48" cy="50" r="38" fill={`url(#${glowId})`} opacity={isLg ? "0.55" : "0.35"} />
+        {/* Ambient golden halo for large, companion & prompt mascot */}
+        {(isLg || isCompanion || isPrompt) && (
+          <circle
+            cx="48"
+            cy="50"
+            r="38"
+            fill={`url(#${glowId})`}
+            opacity={isLg ? "0.55" : isCompanion ? "0.35" : "0.28"}
+          />
         )}
 
         <g className={bodyMotionClass}>
@@ -167,7 +201,30 @@ export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
           )}
 
           {/* Facial expressions inside visor */}
-          {face === "thinking" ? (
+          {face === "listening" ? (
+            <g>
+              {/* Gently lifted attentive eyebrows */}
+              <path
+                d="M39 43.2Q42 41.6 45 43.0"
+                stroke="#FDE68A"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+              />
+              <path
+                d="M53 43.0Q56 41.6 59 43.2"
+                stroke="#FDE68A"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+              />
+              {/* Eyes attentively turned right toward the user's prompt */}
+              <g className="mascot-blink">
+                <ellipse cx="43" cy="48.8" rx="3.1" ry="3.7" fill="#FDE047" />
+                <ellipse cx="57" cy="48.8" rx="3.1" ry="3.7" fill="#FDE047" />
+                <circle cx="44" cy="47.4" r="1.1" fill="#FFFFFF" />
+                <circle cx="58" cy="47.4" r="1.1" fill="#FFFFFF" />
+              </g>
+            </g>
+          ) : face === "thinking" ? (
             <g className="hermes-ponder">
               {/* Asymmetric curious eyebrows: left flat/knitted, right arched */}
               <path
@@ -286,7 +343,14 @@ export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
           )}
 
           {/* Distinct mouth per expression */}
-          {face === "thinking" ? (
+          {face === "listening" ? (
+            <path
+              d="M44.5 63.4Q48.5 65.4 52 63.0"
+              stroke="#FCD34D"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+            />
+          ) : face === "thinking" ? (
             <path
               d="M44.5 64.5Q48.5 64.8 52 62.8"
               stroke="#FCD34D"

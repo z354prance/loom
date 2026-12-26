@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { AuthScreen } from "./components/AuthScreen";
 import { CanvasPane } from "./components/CanvasPane";
-import { ChatStream } from "./components/ChatStream";
+import { ChatStream, inferMessageMood } from "./components/ChatStream";
 import { CommandPalette, type CommandItem } from "./components/CommandPalette";
 import { Composer } from "./components/Composer";
+import type { MascotMood } from "./components/HermesMascot";
 import { ProjectMemoryModal } from "./components/ProjectMemoryModal";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
@@ -163,6 +164,30 @@ export default function App() {
   const contextTokens = Math.round(
     (activeWindowMsgs.reduce((acc, m) => acc + (m.content?.length || 0), 0) + summaryChars) / 4
   );
+
+  let lastReplyMood: MascotMood = "idle";
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role === "assistant" && m.model_used !== "compacted") {
+      let lastTools: { name?: string }[] = [];
+      try {
+        lastTools = JSON.parse(m.tool_logs_json || "[]");
+      } catch {
+        lastTools = [];
+      }
+      const callCount = lastTools.filter((l) => l.name !== "thinking").length;
+      lastReplyMood = inferMessageMood(m.content, callCount);
+      break;
+    }
+  }
+
+  const streamingPhase: "idle" | "thinking" | "working" | "streaming" = !sending
+    ? "idle"
+    : streamingTools.some((t) => !t.done)
+      ? "working"
+      : !streamingText
+        ? "thinking"
+        : "streaming";
 
   async function handleCompact(saveToProject = false) {
     if (!activeTaskId || sending || compacting) return;
@@ -492,7 +517,6 @@ export default function App() {
           <ChatStream
             messages={messages}
             sending={sending}
-            compacting={compacting}
             streamingText={streamingText}
             streamingThinking={streamingThinking}
             streamingTools={streamingTools}
@@ -527,6 +551,8 @@ export default function App() {
             status={status}
             activeTask={activeTask}
             contextTokens={contextTokens}
+            lastReplyMood={lastReplyMood}
+            streamingPhase={streamingPhase}
             onSend={handleSend}
             onStop={() => abortRef.current?.abort()}
             onCompact={() => handleCompact(false)}
