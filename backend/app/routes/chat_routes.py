@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from .. import auth
 from ..config import MEDIA_DIR, PROJECTS_DIR, WORKSPACES_DIR
 from ..db import get_all_settings, get_db
-from ..services import agent
+from ..services import agent, run_manager
 from ..tools import workspace
 
 router = APIRouter(prefix="/api", tags=["chat"])
@@ -267,6 +267,7 @@ def get_task_detail(task_id: str, user: dict = Depends(auth.get_current_user)):
     return {
         "task": dict(task),
         "messages": [dict(m) for m in msgs],
+        "running": run_manager.is_running(task_id),
     }
 
 
@@ -326,24 +327,61 @@ async def stream_message(task_id: str, payload: SendMessagePayload, user: dict =
         raise HTTPException(status_code=404, detail="Task not found")
     task_dict = dict(task)
 
+    run = run_manager.start_run(
+        task_id=task_id,
+        user=user,
+        task_dict=task_dict,
+        prompt=payload.prompt,
+        model=payload.model,
+        attachments=payload.attachments,
+    )
+
     async def event_generator():
-        try:
-            async for ev in agent.run_turn_stream(
-                user=user,
-                task=task_dict,
-                user_prompt=payload.prompt,
-                model=payload.model,
-                attachments=payload.attachments,
-            ):
-                yield f"data: {json.dumps(ev)}\n\n"
-        except Exception as exc:
-            yield f"data: {json.dumps({'type': 'error', 'message': str(exc)})}\n\n"
+        async for ev in run_manager.subscribe(run):
+            yield f"data: {json.dumps(ev)}\n\n"
 
     return StreamingResponse(
         event_generator(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@router.get("/tasks/{task_id}/stream/attach")
+async def attach_stream(task_id: str, user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        task = conn.execute(
+            "SELECT id FROM tasks WHERE id = ? AND user_id = ?", (task_id, user["id"])
+        ).fetchone()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    run = run_manager.get_run(task_id)
+
+    async def event_generator():
+        if not run:
+            yield f"data: {json.dumps({'type': 'done'})}\n\n"
+            return
+        async for ev in run_manager.subscribe(run):
+            yield f"data: {json.dumps(ev)}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/tasks/{task_id}/stop")
+async def stop_task_stream(task_id: str, user: dict = Depends(auth.get_current_user)):
+    with get_db() as conn:
+        task = conn.execute(
+            "SELECT id FROM tasks WHERE id = ? AND user_id = ?", (task_id, user["id"])
+        ).fetchone()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    stopped = run_manager.stop_run(task_id)
+    return {"ok": True, "stopped": stopped}
 
 
 @router.post("/tasks/{task_id}/upload")

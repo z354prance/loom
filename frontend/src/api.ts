@@ -25,6 +25,33 @@ async function req<T>(url: string, options: RequestInit = {}): Promise<T> {
   return res.json();
 }
 
+async function _consumeSse(
+  res: Response,
+  onEvent: (ev: { type: string; [key: string]: any }) => void
+) {
+  if (!res.ok || !res.body) {
+    throw new Error(`Stream failed (HTTP ${res.status})`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() || "";
+    for (const line of lines) {
+      if (!line.startsWith("data:")) continue;
+      const raw = line.slice(5).trim();
+      if (!raw) continue;
+      try {
+        onEvent(JSON.parse(raw));
+      } catch {}
+    }
+  }
+}
+
 export const api = {
   authStatus: () => req<{ needs_setup: boolean; authenticated: boolean; user: any }>("/api/auth/status"),
   setupAdmin: (username: string, password: string) =>
@@ -92,7 +119,7 @@ export const api = {
   deleteTask: (taskId: string) =>
     req<{ ok: boolean }>(`/api/tasks/${taskId}`, { method: "DELETE" }),
   getTaskDetail: (taskId: string) =>
-    req<{ task: Task; messages: Message[] }>(`/api/tasks/${taskId}`),
+    req<{ task: Task; messages: Message[]; running?: boolean }>(`/api/tasks/${taskId}`),
   setTaskPreview: (taskId: string, payload: { url?: string; port?: number }) =>
     req<Task>(`/api/tasks/${taskId}/preview`, {
       method: "PUT",
@@ -120,28 +147,24 @@ export const api = {
       body: JSON.stringify({ prompt, model, attachments }),
       signal
     });
-    if (!res.ok || !res.body) {
-      throw new Error(`Stream failed (HTTP ${res.status})`);
-    }
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() || "";
-      for (const line of lines) {
-        if (!line.startsWith("data:")) continue;
-        const raw = line.slice(5).trim();
-        if (!raw) continue;
-        try {
-          onEvent(JSON.parse(raw));
-        } catch {}
-      }
-    }
+    await _consumeSse(res, onEvent);
   },
+  attachStream: async (
+    taskId: string,
+    onEvent: (ev: { type: string; [key: string]: any }) => void,
+    signal?: AbortSignal
+  ) => {
+    const res = await fetch(`/api/tasks/${taskId}/stream/attach`, {
+      method: "GET",
+      credentials: "include",
+      signal
+    });
+    await _consumeSse(res, onEvent);
+  },
+  stopTask: (taskId: string) =>
+    req<{ ok: boolean; stopped: boolean }>(`/api/tasks/${taskId}/stop`, {
+      method: "POST"
+    }),
   uploadFile: (taskId: string, file: File) => {
     const fd = new FormData();
     fd.append("file", file);

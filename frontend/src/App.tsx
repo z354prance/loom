@@ -20,6 +20,7 @@ export default function App() {
     role: "user"
   });
   const abortRef = useRef<AbortController | null>(null);
+  const activeRunTaskRef = useRef<string | null>(null);
   const deltaBufRef = useRef("");
   const displayedLenRef = useRef(0);
   const thinkingBufRef = useRef("");
@@ -66,14 +67,178 @@ export default function App() {
     } catch {}
   }, []);
 
-  const loadTaskDetail = useCallback(async (taskId: string) => {
-    const detail = await api.getTaskDetail(taskId);
-    setMessages(detail.messages);
-    setTasks((prev) => prev.map((t) => (t.id === taskId ? detail.task : t)));
-    if (detail.task.preview_url) {
-      setCanvasOpen(true);
-    }
-  }, []);
+  const consumeTaskStream = useCallback(
+    async (
+      taskId: string,
+      streamFn: (
+        onEvent: (ev: { type: string; [key: string]: any }) => void,
+        signal: AbortSignal
+      ) => Promise<void>,
+      initialStatus: string
+    ) => {
+      activeRunTaskRef.current = taskId;
+      setSending(true);
+      deltaBufRef.current = "";
+      displayedLenRef.current = 0;
+      thinkingBufRef.current = "";
+      setStreamingText("");
+      setStreamingThinking("");
+      setStreamingTools([]);
+      setStreamingModel("Hermes");
+      setStreamingStatus(initialStatus);
+
+      const tick = () => {
+        rafRef.current = null;
+        const targetLen = deltaBufRef.current.length;
+        if (displayedLenRef.current < targetLen) {
+          const remaining = targetLen - displayedLenRef.current;
+          const step = Math.max(4, Math.ceil(remaining / 5));
+          displayedLenRef.current = Math.min(targetLen, displayedLenRef.current + step);
+          setStreamingText(deltaBufRef.current.slice(0, displayedLenRef.current));
+        }
+        setStreamingThinking(thinkingBufRef.current);
+        if (displayedLenRef.current < deltaBufRef.current.length) {
+          rafRef.current = window.requestAnimationFrame(tick);
+        }
+      };
+
+      const scheduleFlush = () => {
+        if (rafRef.current !== null) return;
+        rafRef.current = window.requestAnimationFrame(tick);
+      };
+
+      const controller = new AbortController();
+      abortRef.current = controller;
+      let streamSucceeded = false;
+      try {
+        await streamFn((ev) => {
+          if (ev.type === "status") {
+            setStreamingStatus(ev.text || "");
+          } else if (ev.type === "route") {
+            setStreamingModel(ev.model || "Hermes");
+            setStreamingStatus("");
+          } else if (ev.type === "tool_start" && ev.name) {
+            const id = String(ev.id || ev.name);
+            setStreamingTools((prev) =>
+              prev.some((t) => t.id === id)
+                ? prev
+                : [...prev, { id, name: String(ev.name), args: String(ev.args || ""), done: false }]
+            );
+          } else if (ev.type === "tool_update" && ev.id) {
+            setStreamingTools((prev) =>
+              prev.map((t) =>
+                t.id === ev.id
+                  ? { ...t, name: String(ev.name || t.name), args: String(ev.args ?? t.args) }
+                  : t
+              )
+            );
+          } else if (ev.type === "tool_done" && ev.id) {
+            setStreamingTools((prev) =>
+              prev.map((t) =>
+                t.id === ev.id
+                  ? {
+                      ...t,
+                      name: String(ev.name || t.name),
+                      args: String(ev.args ?? t.args),
+                      done: true,
+                      duration_s: typeof ev.duration_s === "number" ? ev.duration_s : t.duration_s
+                    }
+                  : t
+              )
+            );
+          } else if (ev.type === "tool" && ev.name) {
+            const id = String(ev.name);
+            setStreamingTools((prev) =>
+              prev.some((t) => t.id === id)
+                ? prev
+                : [...prev, { id, name: id, args: "", done: false }]
+            );
+          } else if (ev.type === "thinking") {
+            thinkingBufRef.current += ev.content || "";
+            scheduleFlush();
+          } else if (ev.type === "delta") {
+            deltaBufRef.current += ev.content || "";
+            scheduleFlush();
+          } else if (ev.type === "error") {
+            showToast(ev.message || "Stream error");
+          }
+        }, controller.signal);
+        streamSucceeded = true;
+        const [detail] = await Promise.all([
+          api.getTaskDetail(taskId),
+          refreshStatus()
+        ]);
+        if (rafRef.current !== null) {
+          window.cancelAnimationFrame(rafRef.current);
+          rafRef.current = null;
+        }
+        deltaBufRef.current = "";
+        displayedLenRef.current = 0;
+        thinkingBufRef.current = "";
+        setMessages(detail.messages);
+        setTasks((prev) => prev.map((t) => (t.id === taskId ? detail.task : t)));
+        if (detail.task.preview_url) setCanvasOpen(true);
+        setSending(false);
+        setStreamingText("");
+        setStreamingThinking("");
+        setStreamingTools([]);
+        setStreamingStatus("");
+
+        for (const ms of [2000, 5500, 12000]) {
+          window.setTimeout(() => {
+            api.getTaskDetail(taskId).then((d) => {
+              setMessages((cur) => (cur.length && cur[0]?.task_id === taskId ? d.messages : cur));
+              setTasks((prev) => prev.map((t) => (t.id === taskId ? d.task : t)));
+            }).catch(() => {});
+            refreshStatus();
+          }, ms);
+        }
+      } catch (err: any) {
+        if (err?.name === "AbortError") {
+          showToast("Generation stopped");
+        } else {
+          showToast(err.message || "Request failed");
+        }
+      } finally {
+        if (rafRef.current !== null) {
+          window.cancelAnimationFrame(rafRef.current);
+          rafRef.current = null;
+        }
+        abortRef.current = null;
+        activeRunTaskRef.current = null;
+        if (!streamSucceeded) {
+          deltaBufRef.current = "";
+          displayedLenRef.current = 0;
+          thinkingBufRef.current = "";
+          setSending(false);
+          setStreamingText("");
+          setStreamingThinking("");
+          setStreamingTools([]);
+          setStreamingStatus("");
+        }
+      }
+    },
+    [refreshStatus, showToast]
+  );
+
+  const loadTaskDetail = useCallback(
+    async (taskId: string) => {
+      const detail = await api.getTaskDetail(taskId);
+      setMessages(detail.messages);
+      setTasks((prev) => prev.map((t) => (t.id === taskId ? detail.task : t)));
+      if (detail.task.preview_url) {
+        setCanvasOpen(true);
+      }
+      if (detail.running && activeRunTaskRef.current !== taskId) {
+        consumeTaskStream(
+          taskId,
+          (onEvent, signal) => api.attachStream(taskId, onEvent, signal),
+          "Reattaching to active run..."
+        );
+      }
+    },
+    [consumeTaskStream]
+  );
 
   const bootstrap = useCallback(async () => {
     const [projs, taskList, cfg] = await Promise.all([
@@ -292,36 +457,6 @@ export default function App() {
 
   async function handleSend(prompt: string, attachments: Attachment[] = []) {
     if (!activeTaskId) return;
-    setSending(true);
-    deltaBufRef.current = "";
-    displayedLenRef.current = 0;
-    thinkingBufRef.current = "";
-    setStreamingText("");
-    setStreamingThinking("");
-    setStreamingTools([]);
-    setStreamingModel(status?.hermes.default_model || "Hermes");
-    setStreamingStatus("Connecting to Hermes...");
-
-    const tick = () => {
-      rafRef.current = null;
-      const targetLen = deltaBufRef.current.length;
-      if (displayedLenRef.current < targetLen) {
-        const remaining = targetLen - displayedLenRef.current;
-        const step = Math.max(4, Math.ceil(remaining / 5));
-        displayedLenRef.current = Math.min(targetLen, displayedLenRef.current + step);
-        setStreamingText(deltaBufRef.current.slice(0, displayedLenRef.current));
-      }
-      setStreamingThinking(thinkingBufRef.current);
-      if (displayedLenRef.current < deltaBufRef.current.length) {
-        rafRef.current = window.requestAnimationFrame(tick);
-      }
-    };
-
-    const scheduleFlush = () => {
-      if (rafRef.current !== null) return;
-      rafRef.current = window.requestAnimationFrame(tick);
-    };
-
     const attSuffix = attachments.length > 0 ? `\n\n[Attached: ${attachments.map((a) => a.filename).join(", ")}]` : "";
     const optimistic: Message = {
       id: `opt-${Date.now()}`,
@@ -336,120 +471,12 @@ export default function App() {
       created_at: new Date().toISOString()
     };
     setMessages((prev) => [...prev, optimistic]);
-    const controller = new AbortController();
-    abortRef.current = controller;
-    let streamSucceeded = false;
-    try {
-      await api.streamMessage(
-        activeTaskId,
-        prompt,
-        "",
-        attachments,
-        (ev) => {
-          if (ev.type === "status") {
-            setStreamingStatus(ev.text || "");
-          } else if (ev.type === "route") {
-            setStreamingModel(ev.model || "Hermes");
-            setStreamingStatus("");
-          } else if (ev.type === "tool_start" && ev.name) {
-            const id = String(ev.id || ev.name);
-            setStreamingTools((prev) =>
-              prev.some((t) => t.id === id)
-                ? prev
-                : [...prev, { id, name: String(ev.name), args: String(ev.args || ""), done: false }]
-            );
-          } else if (ev.type === "tool_update" && ev.id) {
-            setStreamingTools((prev) =>
-              prev.map((t) =>
-                t.id === ev.id
-                  ? { ...t, name: String(ev.name || t.name), args: String(ev.args ?? t.args) }
-                  : t
-              )
-            );
-          } else if (ev.type === "tool_done" && ev.id) {
-            setStreamingTools((prev) =>
-              prev.map((t) =>
-                t.id === ev.id
-                  ? {
-                      ...t,
-                      name: String(ev.name || t.name),
-                      args: String(ev.args ?? t.args),
-                      done: true,
-                      duration_s: typeof ev.duration_s === "number" ? ev.duration_s : t.duration_s
-                    }
-                  : t
-              )
-            );
-          } else if (ev.type === "tool" && ev.name) {
-            const id = String(ev.name);
-            setStreamingTools((prev) =>
-              prev.some((t) => t.id === id)
-                ? prev
-                : [...prev, { id, name: id, args: "", done: false }]
-            );
-          } else if (ev.type === "thinking") {
-            thinkingBufRef.current += ev.content || "";
-            scheduleFlush();
-          } else if (ev.type === "delta") {
-            deltaBufRef.current += ev.content || "";
-            scheduleFlush();
-          } else if (ev.type === "error") {
-            showToast(ev.message || "Stream error");
-          }
-        },
-        controller.signal
-      );
-      streamSucceeded = true;
-      const [detail] = await Promise.all([
-        api.getTaskDetail(activeTaskId),
-        refreshStatus()
-      ]);
-      if (rafRef.current !== null) {
-        window.cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
-      deltaBufRef.current = "";
-      displayedLenRef.current = 0;
-      thinkingBufRef.current = "";
-      // Single batched React transition: final message replaces streaming message with zero flash
-      setMessages(detail.messages);
-      setTasks((prev) => prev.map((t) => (t.id === activeTaskId ? detail.task : t)));
-      if (detail.task.preview_url) setCanvasOpen(true);
-      setSending(false);
-      setStreamingText("");
-      setStreamingThinking("");
-      setStreamingTools([]);
-      setStreamingStatus("");
-
-      for (const ms of [2000, 5500, 12000]) {
-        window.setTimeout(() => {
-          loadTaskDetail(activeTaskId).catch(() => {});
-          refreshStatus();
-        }, ms);
-      }
-    } catch (err: any) {
-      if (err?.name === "AbortError") {
-        showToast("Generation stopped");
-      } else {
-        showToast(err.message || "Request failed");
-      }
-    } finally {
-      if (rafRef.current !== null) {
-        window.cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
-      abortRef.current = null;
-      if (!streamSucceeded) {
-        deltaBufRef.current = "";
-        displayedLenRef.current = 0;
-        thinkingBufRef.current = "";
-        setSending(false);
-        setStreamingText("");
-        setStreamingThinking("");
-        setStreamingTools([]);
-        setStreamingStatus("");
-      }
-    }
+    await consumeTaskStream(
+      activeTaskId,
+      (onEvent, signal) =>
+        api.streamMessage(activeTaskId, prompt, "", attachments, onEvent, signal),
+      "Connecting to Hermes..."
+    );
   }
 
   function exportMarkdown() {
@@ -592,7 +619,12 @@ export default function App() {
             activeTask={activeTask}
             contextTokens={contextTokens}
             onSend={handleSend}
-            onStop={() => abortRef.current?.abort()}
+            onStop={() => {
+              if (activeTaskId) {
+                api.stopTask(activeTaskId).catch(() => {});
+              }
+              abortRef.current?.abort();
+            }}
             onCompact={() => handleCompact(false)}
             onInputActivityChange={setComposerActive}
             onOpenAnalytics={() => { setSettingsTab("analytics"); setSettingsOpen(true); }}
