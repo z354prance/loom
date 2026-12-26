@@ -189,7 +189,9 @@ export function ChatStream({
     const grew = messages.length > prevLenRef.current;
     prevLenRef.current = messages.length;
     if (grew && last?.role === "user" && lastUserMsgRef.current) {
-      lastUserMsgRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+      window.requestAnimationFrame(() => {
+        lastUserMsgRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
     }
   }, [messages.length, messages]);
 
@@ -421,7 +423,7 @@ export function ChatStream({
         })}
 
         {sending && (
-          <div className="max-w-3xl mx-auto w-full space-y-2.5">
+          <div className="max-w-3xl mx-auto w-full space-y-2.5 min-h-[65vh]">
             <div className="flex items-center gap-2 text-xs text-[#a3a3a3]">
               <span className="text-[#e5e5e5]">{streamingModel || "hermes"}</span>
               {streamingStatus && <span className="text-amber-400">{streamingStatus}</span>}
