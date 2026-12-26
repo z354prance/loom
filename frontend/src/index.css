@@ -420,24 +420,23 @@ html, body, #root {
 }
 
 @keyframes fg-idle-step {
-  0%, 100% { transform: translateY(0px) rotate(0deg); }
-  35% { transform: translateY(-7px) rotate(0.9deg); }
-  70% { transform: translateY(-1px) rotate(-0.6deg); }
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-5px); }
 }
 
 @keyframes fg-talk-step {
-  0%, 100% { transform: translateY(0px) translateX(0px) rotate(0deg); }
-  50% { transform: translateY(-5px) translateX(1.5px) rotate(1.4deg); }
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-3px); }
 }
 
 @keyframes fg-cast-step {
-  0%, 100% { transform: translateY(-2px) scale(1); }
-  50% { transform: translateY(-9px) scale(1.035); }
+  0%, 100% { transform: translateY(-1px); }
+  50% { transform: translateY(-6px); }
 }
 
 @keyframes fg-sigh-step {
-  0%, 100% { transform: translateY(0px) rotate(0deg); }
-  50% { transform: translateY(4px) rotate(-1.2deg); }
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(3px); }
 }
 
 @keyframes fg-poke-pop {
@@ -493,8 +492,8 @@ html, body, #root {
 }
 
 @keyframes fg-sleep-breathe {
-  0%, 100% { transform: translateY(2px) rotate(-0.8deg); }
-  50% { transform: translateY(6px) rotate(0.8deg); }
+  0%, 100% { transform: translateY(1px); }
+  50% { transform: translateY(4px); }
 }
 
 @keyframes fg-zzz-float {
