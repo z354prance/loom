@@ -42,6 +42,9 @@ const SPRITE_URLS = {
 
 type SpriteKey = keyof typeof SPRITE_URLS;
 
+const URGENT_MOODS = new Set<MascotMood>(["happy", "celebrate", "oops", "surprised"]);
+const MIN_MOOD_DWELL_MS = 900;
+
 let spritesPreloaded = false;
 function preloadSprites() {
   if (spritesPreloaded || typeof window === "undefined") return;
@@ -69,52 +72,78 @@ export function HermesMascot({
 
   const [hovered, setHovered] = useState(false);
   const [poked, setPoked] = useState(false);
+  const [settledMood, setSettledMood] = useState<MascotMood>(mood);
   const [frameTick, setFrameTick] = useState(0);
   const [blinking, setBlinking] = useState(false);
   const pokeTimerRef = useRef<number | null>(null);
+  const dwellTimerRef = useRef<number | null>(null);
+  const lastMoodChangeRef = useRef<number>(Date.now());
+  const frameTickRef = useRef<number>(0);
 
   useEffect(() => {
     preloadSprites();
     return () => {
       if (pokeTimerRef.current !== null) window.clearTimeout(pokeTimerRef.current);
+      if (dwellTimerRef.current !== null) window.clearTimeout(dwellTimerRef.current);
     };
   }, []);
 
-  const effectiveMood: MascotMood =
-    poked && mood === "idle"
-      ? "happy"
-      : mood === "idle" && hovered
-        ? "happy"
-        : mood;
-
-  // Frame-by-frame animation timers matched to each mood's natural rhythm
+  // Mood hysteresis: user-triggered reactions happen immediately,
+  // while streaming/tool phase shifts respect a minimum 900ms dwell time
   useEffect(() => {
+    if (dwellTimerRef.current !== null) {
+      window.clearTimeout(dwellTimerRef.current);
+      dwellTimerRef.current = null;
+    }
+    if (mood === settledMood) return;
+
+    const elapsed = Date.now() - lastMoodChangeRef.current;
+    if (URGENT_MOODS.has(mood) || elapsed >= MIN_MOOD_DWELL_MS) {
+      lastMoodChangeRef.current = Date.now();
+      setSettledMood(mood);
+    } else {
+      const wait = MIN_MOOD_DWELL_MS - elapsed;
+      dwellTimerRef.current = window.setTimeout(() => {
+        dwellTimerRef.current = null;
+        lastMoodChangeRef.current = Date.now();
+        setSettledMood(mood);
+      }, wait);
+    }
+  }, [mood, settledMood]);
+
+  // Hover only adds a subtle warm glow; clicking/poking triggers `happy`
+  const effectiveMood: MascotMood =
+    poked && settledMood === "idle" ? "happy" : settledMood;
+
+  // Phase-locked, calm frame-by-frame timers (no cross-pose strobing)
+  useEffect(() => {
+    setFrameTick(0);
+    frameTickRef.current = 0;
+
     let intervalMs: number | null = null;
     if (effectiveMood === "streaming") {
-      intervalMs = 260;
+      intervalMs = 420;
     } else if (
       effectiveMood === "cast-obsidian" ||
-      effectiveMood === "cast-hindsight" ||
-      effectiveMood === "working"
+      effectiveMood === "cast-hindsight"
     ) {
-      intervalMs = 420;
+      intervalMs = 600;
     } else if (effectiveMood === "cast-sync") {
-      intervalMs = 480;
+      intervalMs = 1400;
     } else if (effectiveMood === "idle" || effectiveMood === "listening") {
-      intervalMs = 950;
+      // Exact half-period of the 3.6s vertical hover animation
+      intervalMs = 1800;
     }
 
-    if (intervalMs === null) {
-      setFrameTick(0);
-      return;
-    }
+    if (intervalMs === null) return;
     const id = window.setInterval(() => {
-      setFrameTick((t) => (t + 1) % 4);
+      frameTickRef.current = (frameTickRef.current + 1) % 4;
+      setFrameTick(frameTickRef.current);
     }, intervalMs);
     return () => window.clearInterval(id);
   }, [effectiveMood]);
 
-  // Natural periodic eye blink while hovering calmly in idle / listening
+  // Natural periodic eye blink (only while resting on idle1, never clashing with coat motion)
   useEffect(() => {
     if (effectiveMood !== "idle" && effectiveMood !== "listening") {
       setBlinking(false);
@@ -125,15 +154,19 @@ export function HermesMascot({
     let unblinkTimeout: number | undefined;
 
     const scheduleBlink = () => {
-      const wait = 3400 + Math.random() * 2600;
+      const wait = 4200 + Math.random() * 2300;
       blinkTimeout = window.setTimeout(() => {
         if (!alive) return;
+        if (frameTickRef.current % 2 !== 0) {
+          scheduleBlink();
+          return;
+        }
         setBlinking(true);
         unblinkTimeout = window.setTimeout(() => {
           if (!alive) return;
           setBlinking(false);
           scheduleBlink();
-        }, 150);
+        }, 140);
       }, wait);
     };
 
@@ -156,7 +189,12 @@ export function HermesMascot({
     activeLayer = "happy";
   } else if (effectiveMood === "oops") {
     activeLayer = "oops";
-  } else if (effectiveMood === "thinking" || effectiveMood === "curious") {
+  } else if (
+    effectiveMood === "thinking" ||
+    effectiveMood === "curious" ||
+    effectiveMood === "working"
+  ) {
+    // General tools stay calmly on thinking (no obsidian<->talk strobing)
     activeLayer = "thinking";
   } else if (effectiveMood === "sleepy") {
     activeLayer = "blink";
@@ -167,10 +205,7 @@ export function HermesMascot({
   } else if (effectiveMood === "cast-hindsight") {
     activeLayer = frameTick % 2 === 0 ? "hindsight1" : "hindsight2";
   } else if (effectiveMood === "cast-sync") {
-    const seq: SpriteKey[] = ["obsidian1", "hindsight1", "obsidian2", "hindsight2"];
-    activeLayer = seq[frameTick % seq.length];
-  } else if (effectiveMood === "working") {
-    activeLayer = frameTick % 2 === 0 ? "obsidian1" : "talk1";
+    activeLayer = frameTick % 2 === 0 ? "obsidian1" : "hindsight1";
   } else if (effectiveMood === "surprised") {
     activeLayer = "talk1";
   } else {
@@ -227,14 +262,17 @@ export function HermesMascot({
             : "border-purple-500/35"
         }`;
 
-  // Use snappier swap for blinks & talking, soft cross-fade for mood changes
-  const fadeClass =
-    blinking || effectiveMood === "streaming"
-      ? "transition-opacity duration-100 ease-out"
-      : "transition-opacity duration-200 ease-out";
+  // Tuned cross-fade speeds: crisp blinks, gentle coat billow, smooth mood fades
+  const fadeClass = blinking
+    ? "transition-opacity duration-75 ease-out"
+    : effectiveMood === "idle" || effectiveMood === "listening" || effectiveMood === "cast-sync"
+      ? "transition-opacity duration-500 ease-in-out"
+      : effectiveMood === "streaming"
+        ? "transition-opacity duration-150 ease-in-out"
+        : "transition-opacity duration-300 ease-in-out";
 
   function handleClick() {
-    if (mood === "idle") {
+    if (settledMood === "idle") {
       setPoked(true);
       if (pokeTimerRef.current !== null) window.clearTimeout(pokeTimerRef.current);
       pokeTimerRef.current = window.setTimeout(() => setPoked(false), 1400);

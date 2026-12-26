@@ -451,7 +451,7 @@ html, body, #root {
 }
 
 .fg-idle-step {
-  animation: fg-idle-step 3.8s ease-in-out infinite;
+  animation: fg-idle-step 3.6s ease-in-out infinite;
 }
 
 .fg-talk-step {
