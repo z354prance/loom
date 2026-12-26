@@ -193,7 +193,7 @@ export function ChatStream({
 
   return (
     <div className="relative flex-1 min-h-0 flex flex-col">
-      <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-5 sm:px-8 py-6 space-y-5">
+      <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-5 sm:px-24 py-6 space-y-5">
         {messages.map((msg, idx) => {
           if (msg.role === "user") {
             return (
@@ -382,7 +382,7 @@ export function ChatStream({
       )}
 
       {/* Single persistent interactive Hermes companion */}
-      <div className="absolute bottom-4 right-5 z-10 hidden sm:flex flex-col items-center gap-1 select-none">
+      <div className="absolute bottom-4 left-5 z-10 hidden sm:flex flex-col items-center gap-1 select-none">
         <HermesMascot size="companion" mood={companionMood} />
         {companionLabel && (
           <span className="text-[10px] tracking-wider text-amber-400/90">
