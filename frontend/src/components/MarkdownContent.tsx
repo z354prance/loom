@@ -103,7 +103,7 @@ export const MarkdownContent = memo(function MarkdownContent({ content }: { cont
   return (
     <div className="loom-md text-sm leading-relaxed">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkMath]}
+        remarkPlugins={[remarkGfm, [remarkMath, { singleDollarTextMath: false }]]}
         rehypePlugins={[rehypeHighlight, rehypeKatex]}
         components={{
           pre({ children }) {
