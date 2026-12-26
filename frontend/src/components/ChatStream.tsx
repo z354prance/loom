@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { LiveToolCall, Message, Project, ToolLog } from "../types";
 import { HermesMascot, type MascotMood } from "./HermesMascot";
 import { MarkdownContent } from "./MarkdownContent";
@@ -60,12 +60,67 @@ export function ChatStream({
   onCopy
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const emptyMascotRef = useRef<HTMLDivElement>(null);
+  const companionRef = useRef<HTMLDivElement>(null);
+  const lastEmptyRectRef = useRef<DOMRect | null>(null);
+  const wasEmptyRef = useRef(messages.length === 0 && !sending);
   const isNearBottomRef = useRef(true);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
+  const [justOpened, setJustOpened] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
   const hasTts = typeof window !== "undefined" && "speechSynthesis" in window;
+
+  const isEmpty = messages.length === 0 && !sending;
+
+  useEffect(() => {
+    if (!isEmpty) return;
+    const capture = () => {
+      if (emptyMascotRef.current) {
+        lastEmptyRectRef.current = emptyMascotRef.current.getBoundingClientRect();
+      }
+    };
+    capture();
+    window.addEventListener("resize", capture);
+    return () => window.removeEventListener("resize", capture);
+  }, [isEmpty]);
+
+  useLayoutEffect(() => {
+    let openTimer: number | undefined;
+    let clearStyleTimer: number | undefined;
+
+    if (wasEmptyRef.current && !isEmpty) {
+      setJustOpened(true);
+      openTimer = window.setTimeout(() => setJustOpened(false), 900);
+
+      const prevRect = lastEmptyRectRef.current;
+      const el = companionRef.current;
+      if (prevRect && el) {
+        const curRect = el.getBoundingClientRect();
+        const dx = prevRect.left - curRect.left;
+        const dy = prevRect.top - curRect.top;
+        el.style.transition = "none";
+        el.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+        el.getBoundingClientRect();
+        window.requestAnimationFrame(() => {
+          el.style.transition = "transform 620ms cubic-bezier(0.22, 1, 0.36, 1)";
+          el.style.transform = "translate3d(0, 0, 0)";
+        });
+        clearStyleTimer = window.setTimeout(() => {
+          el.style.transition = "";
+          el.style.transform = "";
+        }, 660);
+      }
+    }
+
+    wasEmptyRef.current = isEmpty;
+
+    return () => {
+      if (openTimer !== undefined) window.clearTimeout(openTimer);
+      if (clearStyleTimer !== undefined) window.clearTimeout(clearStyleTimer);
+    };
+  }, [isEmpty]);
 
   useEffect(() => {
     return () => {
@@ -131,7 +186,7 @@ export function ChatStream({
     }
   }, [sending, streamingText, streamingThinking, streamingTools.length]);
 
-  if (messages.length === 0) {
+  if (isEmpty) {
     const hasMem = !!(activeProject?.shared_memory && activeProject.shared_memory.trim());
 
     return (
@@ -141,12 +196,14 @@ export function ChatStream({
         className="flex-1 overflow-y-auto px-5 sm:px-8 flex flex-col items-center justify-center"
       >
         <div className="flex flex-col items-center text-center gap-3">
-          <HermesMascot
-            size="lg"
-            mood={companionMood}
-            onClick={onPokeCompanion}
-            title="Hermes"
-          />
+          <div ref={emptyMascotRef}>
+            <HermesMascot
+              size="lg"
+              mood={companionMood}
+              onClick={onPokeCompanion}
+              title="Hermes"
+            />
+          </div>
           <div className="text-xs tracking-wider text-[#737373]">
             {activeProject ? (
               <>
@@ -170,29 +227,43 @@ export function ChatStream({
     <div className="relative flex-1 min-h-0 flex flex-col">
       <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
         <div className="max-w-4xl mx-auto w-full flex items-start gap-2 sm:gap-3">
-          {/* Sticky top-left Hermes companion */}
-          <div className="hidden sm:flex flex-col items-center gap-1.5 shrink-0 sticky top-2 pt-1 w-[72px] select-none">
-            <HermesMascot
-              size="companion"
-              mood={companionMood}
-              onClick={onPokeCompanion}
-              title="Hermes"
-            />
+          {/* Sticky top-left Hermes companion (92px, matches empty state) */}
+          <div className="hidden sm:flex flex-col items-center gap-1.5 shrink-0 sticky top-2 pt-1 w-[96px] select-none z-20">
+            <div ref={companionRef}>
+              <HermesMascot
+                size="lg"
+                mood={companionMood}
+                onClick={onPokeCompanion}
+                title="Hermes"
+              />
+            </div>
             {companionLabel && (
-              <span className="text-[10px] tracking-wider text-amber-400/90 text-center leading-tight max-w-[84px]">
+              <span className="text-[10px] tracking-wider text-amber-400/90 text-center leading-tight max-w-[96px]">
                 {companionLabel}
               </span>
             )}
           </div>
 
           {/* Thought-bubble connector dots */}
-          <div className="hidden sm:flex items-center gap-1.5 shrink-0 sticky top-8 pt-1 select-none" aria-hidden="true">
-            <span className="w-2 h-2 rounded-full border border-amber-500/45 bg-[#040404]" />
-            <span className="w-3 h-3 rounded-full border border-amber-500/45 bg-[#040404] -mt-2" />
+          <div className="hidden sm:flex items-center gap-1.5 shrink-0 sticky top-11 pt-1 select-none" aria-hidden="true">
+            <span
+              className={`w-2 h-2 rounded-full border border-amber-500/45 bg-[#040404] ${
+                justOpened ? "thought-dot-1" : ""
+              }`}
+            />
+            <span
+              className={`w-3 h-3 rounded-full border border-amber-500/45 bg-[#040404] -mt-2 ${
+                justOpened ? "thought-dot-2" : ""
+              }`}
+            />
           </div>
 
           {/* Chat framed as Hermes's thought bubble */}
-          <div className="flex-1 min-w-0 border border-[#1f1f1f] bg-[#040404] rounded-2xl p-5 sm:p-6 space-y-5">
+          <div
+            className={`flex-1 min-w-0 border border-[#1f1f1f] bg-[#040404] rounded-2xl p-5 sm:p-6 space-y-5 ${
+              justOpened ? "thought-bubble-open" : ""
+            }`}
+          >
         {messages.map((msg, idx) => {
           if (msg.role === "user") {
             return (

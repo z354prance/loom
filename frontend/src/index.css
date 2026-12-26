@@ -379,6 +379,31 @@ html, body, #root {
   animation: hermes-orb-glow 1.6s ease-in-out infinite;
 }
 
+/* First-prompt thought bubble bloom animations */
+@keyframes bubble-dot-pop {
+  0% { transform: scale(0.2); opacity: 0; }
+  65% { transform: scale(1.15); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes bubble-open {
+  0% { opacity: 0; transform: scale(0.94) translate(-10px, -6px); }
+  100% { opacity: 1; transform: scale(1) translate(0, 0); }
+}
+
+.thought-dot-1 {
+  animation: bubble-dot-pop 320ms cubic-bezier(0.22, 1, 0.36, 1) 240ms both;
+}
+
+.thought-dot-2 {
+  animation: bubble-dot-pop 320ms cubic-bezier(0.22, 1, 0.36, 1) 340ms both;
+}
+
+.thought-bubble-open {
+  transform-origin: top left;
+  animation: bubble-open 440ms cubic-bezier(0.22, 1, 0.36, 1) 360ms both;
+}
+
 
 
 
