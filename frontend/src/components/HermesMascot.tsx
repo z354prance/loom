@@ -139,7 +139,7 @@ export function HermesMascot({
                   ? "drop-shadow-[0_5px_16px_rgba(245,158,11,0.3)]"
                   : "drop-shadow-[0_4px_14px_rgba(147,51,234,0.24)]";
 
-  const wrapClass = isLg
+  const wrapClass = isLg || isMd
     ? `relative inline-flex items-center justify-center select-none shrink-0 transition-[transform,filter] duration-300 ease-out ${
         onClick ? "cursor-pointer active:scale-95" : "cursor-default"
       } ${glowClass}`
