@@ -291,17 +291,19 @@ export function ChatStream({
 
           if (msg.model_used === "compacted") {
             const label = toolLogs[0]?.summary || "context reset";
+            const displayLabel = /^(auto-)?compacted/i.test(label) ? label : `compacted (${label})`;
             return (
-              <div key={msg.id} className="max-w-3xl mx-auto w-full py-2">
+              <div key={msg.id} className="max-w-3xl mx-auto w-full py-2 min-w-0">
                 <details className="group text-[11px] text-[#737373]">
-                  <summary className="list-none cursor-pointer flex items-center gap-2 select-none hover:text-amber-400 transition-colors [&::-webkit-details-marker]:hidden">
-                    <span className="flex-1 border-t border-[#1f1f1f]" />
-                    <span className="shrink-0">
-                      compacted ({label}) · fresh context <span className="inline-block transition-transform group-open:rotate-90">▸</span>
+                  <summary className="list-none cursor-pointer flex items-center justify-center gap-2 select-none hover:text-amber-400 transition-colors [&::-webkit-details-marker]:hidden min-w-0">
+                    <span className="hidden sm:block flex-1 border-t border-[#1f1f1f]" />
+                    <span className="min-w-0 text-center break-words leading-snug">
+                      {displayLabel} · fresh context{" "}
+                      <span className="inline-block transition-transform group-open:rotate-90">▸</span>
                     </span>
-                    <span className="flex-1 border-t border-[#1f1f1f]" />
+                    <span className="hidden sm:block flex-1 border-t border-[#1f1f1f]" />
                   </summary>
-                  <div className="mt-2 p-3 border border-[#1f1f1f] bg-[#050505] text-xs text-[#a3a3a3]">
+                  <div className="mt-2 p-3 border border-[#1f1f1f] bg-[#050505] text-xs text-[#a3a3a3] overflow-x-auto">
                     <MarkdownContent content={msg.content} />
                   </div>
                 </details>
