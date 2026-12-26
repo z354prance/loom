@@ -28,7 +28,7 @@ export function TopHud({
   onOpenCmd
 }: Props) {
   return (
-    <header className="shrink-0 min-h-9 py-1.5 px-3 border-b border-[#1f1f1f] bg-[#050505] flex items-center justify-between gap-2 z-20 text-xs safe-top">
+    <header className="shrink-0 min-h-9 pb-1.5 px-3 border-b border-[#1f1f1f] bg-[#050505] flex items-center justify-between gap-2 z-20 text-xs safe-top">
       <div className="flex items-center gap-2 min-w-0 flex-1">
         <button
           onClick={onToggleSidebar}
