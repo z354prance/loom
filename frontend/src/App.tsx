@@ -575,6 +575,7 @@ export default function App() {
             showToast("Project deleted");
           }}
           onOpenProjectMemory={(p) => setMemoryProject(p)}
+          onClose={() => setSidebarOpen(false)}
         />
 
         <main className="flex-1 flex flex-col min-w-0 relative">

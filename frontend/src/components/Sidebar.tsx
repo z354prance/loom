@@ -18,6 +18,7 @@ interface Props {
   onCreateProject: (name: string, repoUrl: string) => Promise<void>;
   onDeleteProject: (id: string) => void;
   onOpenProjectMemory: (project: Project) => void;
+  onClose: () => void;
 }
 
 export function Sidebar({
@@ -36,7 +37,8 @@ export function Sidebar({
   onDeleteTask,
   onCreateProject,
   onDeleteProject,
-  onOpenProjectMemory
+  onOpenProjectMemory,
+  onClose
 }: Props) {
   const [addingProj, setAddingProj] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
@@ -226,17 +228,26 @@ export function Sidebar({
   }
 
   return (
-    <aside className="w-56 shrink-0 border-r border-[#1f1f1f] bg-[#050505] flex flex-col min-h-0 z-20 md:relative absolute inset-y-0 left-0 text-xs">
-      <div className="p-3 space-y-2 border-b border-[#141414]">
-        <div className="flex items-center justify-between">
-          <span className="font-bold tracking-wider text-amber-500">HERMES</span>
-          <button
-            onClick={() => onNewTask(null)}
-            className="text-[#a3a3a3] hover:text-amber-400 transition-colors"
-          >
-            [+new]
-          </button>
-        </div>
+    <>
+      <div
+        className="md:hidden fixed inset-0 bg-black/60 z-10"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <aside className="w-56 shrink-0 border-r border-[#1f1f1f] bg-[#050505] flex flex-col min-h-0 z-20 md:relative absolute inset-y-0 left-0 text-xs">
+        <div className="p-3 space-y-2 border-b border-[#141414]">
+          <div className="flex items-center justify-between">
+            <span className="font-bold tracking-wider text-amber-500">HERMES</span>
+            <button
+              onClick={() => {
+                onNewTask(null);
+                if (window.innerWidth < 768) onClose();
+              }}
+              className="text-[#a3a3a3] hover:text-amber-400 transition-colors"
+            >
+              [+new]
+            </button>
+          </div>
         {tasks.length > 4 && (
           <input
             type="text"
@@ -435,5 +446,6 @@ export function Sidebar({
         </div>
       </div>
     </aside>
+    </>
   );
 }
