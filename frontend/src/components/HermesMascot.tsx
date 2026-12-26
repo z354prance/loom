@@ -224,8 +224,8 @@ export function HermesMascot({
       let targetHead = Math.sin(t * 1.1) * 1.8;
       let targetWand = Math.sin(t * 1.45) * 2.5;
       let targetLeft = Math.cos(t * 1.3) * 2.0;
-      let targetCoatL = -clothLag * 3.2 + Math.sin(t * 2.3) * 1.2;
-      let targetCoatR = clothLag * 3.2 + Math.cos(t * 2.1) * 1.2;
+      let targetCoatL = -clothLag * 2.4 + Math.sin(t * 2.3) * 0.8;
+      let targetCoatR = clothLag * 2.4 + Math.cos(t * 2.1) * 0.8;
       let targetOops = 0;
 
       if (m === "listening") {
@@ -244,8 +244,8 @@ export function HermesMascot({
         targetHead = 2.0 + Math.sin(t * 2.0) * 1.8;
         targetWand = 44 + Math.sin(t * 3.2) * 5.5;
         targetLeft = -10 + Math.sin(t * 2.4) * 3.0;
-        targetCoatL = -clothLag * 5.5 + Math.sin(t * 3.4) * 2.0;
-        targetCoatR = clothLag * 5.5 + Math.cos(t * 3.1) * 2.0;
+        targetCoatL = -clothLag * 4.0 + Math.sin(t * 3.4) * 1.2;
+        targetCoatR = clothLag * 4.0 + Math.cos(t * 3.1) * 1.2;
       } else if (m === "happy" || m === "celebrate") {
         targetHead = 3.0 + Math.sin(t * 5.0) * 2.5;
         targetWand = 34 + Math.sin(t * 5.6) * 6.0;
@@ -340,10 +340,9 @@ export function HermesMascot({
         spawnParticle(true);
       }
 
-      // Draw frame
+      // Draw frame with crisp 16-bit pixel sampling
       ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = "high";
+      ctx.imageSmoothingEnabled = false;
 
       const rigAlpha = Math.max(0, 1 - oopsAlpha);
       if (rigAlpha > 0.01) {
@@ -491,7 +490,7 @@ export function HermesMascot({
         ref={canvasRef}
         width={CANVAS_SIZE}
         height={CANVAS_SIZE}
-        className="w-full h-full pointer-events-none"
+        className="fg-sprite w-full h-full pointer-events-none"
       />
     </span>
   );
