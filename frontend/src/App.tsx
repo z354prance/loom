@@ -497,7 +497,6 @@ export default function App() {
             streamingTools={streamingTools}
             streamingModel={streamingModel}
             streamingStatus={streamingStatus}
-            status={status}
             activeProject={activeProject}
             onCopy={(txt) => {
               navigator.clipboard?.writeText(txt);

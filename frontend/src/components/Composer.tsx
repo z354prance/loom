@@ -192,7 +192,7 @@ export function Composer({
       }`}
     >
       {matchingSnippets.length > 0 && (
-        <div className="absolute bottom-full left-5 right-5 sm:left-8 sm:right-8 mb-1 max-w-2xl border border-[#1f1f1f] bg-[#050505] p-1 space-y-0.5 z-20 max-h-52 overflow-y-auto text-xs">
+        <div className="absolute bottom-full left-5 right-5 sm:left-8 sm:right-8 mb-1 max-w-3xl mx-auto border border-[#1f1f1f] bg-[#050505] p-1 space-y-0.5 z-20 max-h-52 overflow-y-auto text-xs">
           {matchingSnippets.map((s, idx) => {
             const active = idx === selectedIdx;
             return (
@@ -215,7 +215,7 @@ export function Composer({
       )}
 
       {(attachments.length > 0 || uploading) && (
-        <div className="flex flex-wrap items-center gap-2 pb-2 max-w-3xl text-xs">
+        <div className="flex flex-wrap items-center gap-2 pb-2 max-w-3xl mx-auto w-full text-xs">
           {attachments.map((att, idx) => (
             <div
               key={`${att.filename}-${idx}`}
@@ -239,7 +239,7 @@ export function Composer({
         </div>
       )}
 
-      <div className="max-w-3xl flex items-start gap-2.5">
+      <div className="max-w-3xl mx-auto w-full flex items-start gap-2.5">
         <span className="font-bold text-amber-400 select-none shrink-0 mt-0.5 text-sm">❯</span>
         <textarea
           ref={textareaRef}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { LiveToolCall, Message, Project, SystemStatus, ToolLog } from "../types";
+import type { LiveToolCall, Message, Project, ToolLog } from "../types";
 import { HermesMascot, type MascotMood } from "./HermesMascot";
 import { MarkdownContent } from "./MarkdownContent";
 
@@ -21,7 +21,6 @@ interface Props {
   streamingTools?: LiveToolCall[];
   streamingModel: string;
   streamingStatus: string;
-  status: SystemStatus | null;
   activeProject: Project | null;
   onCopy: (text: string) => void;
 }
@@ -51,7 +50,6 @@ export function ChatStream({
   streamingTools = [],
   streamingModel,
   streamingStatus,
-  status,
   activeProject,
   onCopy
 }: Props) {
@@ -128,60 +126,30 @@ export function ChatStream({
   }, [sending, streamingText, streamingThinking, streamingTools.length]);
 
   if (messages.length === 0) {
-    const mainModel = status?.hermes.default_model?.split("/").pop() || "hermes-agent";
-    const localModel = status?.m4_mini.model || "qwen3.5-9b-mlx";
-    const localOk = status?.m4_mini.online ?? false;
     const hasMem = !!(activeProject?.shared_memory && activeProject.shared_memory.trim());
 
     return (
-      <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-5 sm:px-8 py-8">
-        <div className="max-w-3xl space-y-5">
-          <div className="border border-amber-500/45 bg-[#040404] p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#1f1f1f]">
-              <div className="flex items-center gap-3">
-                <HermesMascot size="lg" mood="idle" />
-                <div className="space-y-1">
-                  <div className="text-xs font-bold tracking-wider text-amber-400">
-                    HERMES AGENT · {activeProject ? activeProject.name.toUpperCase() : "READY"}
-                  </div>
-                  <div className="text-[11px] text-[#737373]">
-                    {activeProject
-                      ? hasMem
-                        ? "shared project memory loaded on first turn"
-                        : "no shared project memory yet ([mem] to add)"
-                      : "stateful session · hindsight memory · obsidian /vault"}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs leading-6">
-              <div>
-                <div className="text-amber-400">▸ Model</div>
-                <div className="pl-3 text-[#e5e5e5]">{mainModel}</div>
-                <div className="pl-3 text-[#737373]">
-                  local: {localModel} ({localOk ? `${status?.m4_mini.latency_ms ?? 0}ms` : "offline"})
-                </div>
-              </div>
-              <div>
-                <div className="text-amber-400">▸ Connected</div>
-                <div className="pl-3 text-[#d4d4d4]">
-                  <span className="text-[#34d399]">●</span> hindsight mcp
-                </div>
-                <div className="pl-3 text-[#d4d4d4]">
-                  <span className="text-[#34d399]">●</span> obsidian /vault
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-[#1f1f1f] text-[11px] text-[#737373]">
-              commands: <span className="text-[#e5e5e5]">/compact</span> ·{" "}
-              <span className="text-[#e5e5e5]">/review</span> ·{" "}
-              <span className="text-[#e5e5e5]">/summarize</span> ·{" "}
-              <span className="text-[#e5e5e5]">/vault</span> ·{" "}
-              <span className="text-[#e5e5e5]">⌘K</span>
-            </div>
+      <div
+        ref={scrollRef}
+        onScroll={handleScroll}
+        className="flex-1 overflow-y-auto px-5 sm:px-8 flex flex-col items-center justify-center"
+      >
+        <div className="flex flex-col items-center text-center gap-3">
+          <HermesMascot size="lg" mood="idle" />
+          <div className="text-xs tracking-wider text-[#737373]">
+            {activeProject ? (
+              <>
+                <span className="text-amber-400">hermes</span>
+                <span className="text-[#525252]"> · </span>
+                <span className="text-[#d4d4d4]">{activeProject.name}</span>
+              </>
+            ) : (
+              <span className="text-[#737373]">hermes</span>
+            )}
           </div>
+          {hasMem && (
+            <div className="text-[11px] text-[#525252]">shared memory loaded</div>
+          )}
         </div>
       </div>
     );
@@ -195,7 +163,7 @@ export function ChatStream({
             return (
               <div
                 key={msg.id}
-                className={`max-w-3xl ${idx > 0 ? "pt-4 border-t border-[#161616]" : ""}`}
+                className={`max-w-3xl mx-auto w-full ${idx > 0 ? "pt-4 border-t border-[#161616]" : ""}`}
               >
                 <div className="flex items-start gap-2.5 text-sm leading-relaxed">
                   <span className="font-bold text-amber-400 select-none shrink-0">❯</span>
@@ -215,7 +183,7 @@ export function ChatStream({
           if (msg.model_used === "compacted") {
             const label = toolLogs[0]?.summary || "context reset";
             return (
-              <div key={msg.id} className="max-w-3xl py-2">
+              <div key={msg.id} className="max-w-3xl mx-auto w-full py-2">
                 <details className="group text-[11px] text-[#737373]">
                   <summary className="list-none cursor-pointer flex items-center gap-2 select-none hover:text-amber-400 transition-colors [&::-webkit-details-marker]:hidden">
                     <span className="flex-1 border-t border-[#1f1f1f]" />
@@ -242,7 +210,7 @@ export function ChatStream({
           );
 
           return (
-            <div key={msg.id} className="max-w-3xl space-y-2.5">
+            <div key={msg.id} className="max-w-3xl mx-auto w-full space-y-2.5">
               {/* Compact ASCII Tool Tree */}
               {(callTools.length > 0 || thinkingLogs.length > 0) && (
                 <div className="pl-1 space-y-0.5 text-xs text-[#a3a3a3]">
@@ -327,7 +295,7 @@ export function ChatStream({
         })}
 
         {sending && (
-          <div className="max-w-3xl space-y-2.5">
+          <div className="max-w-3xl mx-auto w-full space-y-2.5">
             <div className="flex items-center gap-2 text-xs text-[#a3a3a3]">
               <HermesMascot
                 size="sm"
