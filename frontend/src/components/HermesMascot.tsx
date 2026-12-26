@@ -30,15 +30,15 @@ const FRAME_SIZE = 256;
 const STRIP_URLS = {
   idle: "/sprites/fg-strip-idle.png",
   talk: "/sprites/fg-strip-talk.png",
+  thinking: "/sprites/fg-strip-thinking.png",
+  sleepy: "/sprites/fg-strip-sleepy.png",
   obsidian: "/sprites/fg-strip-obsidian.png",
   hindsight: "/sprites/fg-strip-hindsight.png",
 } as const;
 
 const STILL_URLS = {
-  thinking: "/sprites/fg-thinking.png",
   happy: "/sprites/fg-happy.png",
   oops: "/sprites/fg-oops.png",
-  blink: "/sprites/fg-idle-blink.png",
 } as const;
 
 type StripKey = keyof typeof STRIP_URLS;
@@ -83,7 +83,7 @@ function moodToAnim(mood: MascotMood): AnimKey {
     case "working":
       return "thinking";
     case "sleepy":
-      return "blink";
+      return "sleepy";
     case "streaming":
     case "surprised":
       return "talk";
@@ -174,26 +174,27 @@ export function HermesMascot({
     targetAnimRef.current = nextAnim;
     dirtyRef.current = true;
 
-    const isCast = (a: AnimKey) => a === "obsidian" || a === "hindsight";
+    const isEnterExit = (a: AnimKey) =>
+      a === "obsidian" || a === "hindsight" || a === "thinking";
 
-    if (isCast(nextAnim)) {
+    if (isEnterExit(nextAnim)) {
       curStripRef.current = nextAnim as StripKey;
       curFrameRef.current = 0;
       phaseRef.current = "enter";
       exitToRef.current = null;
-    } else if (isCast(prevAnim) && nextAnim === "idle") {
-      // Gracefully lower the wand (frame 1 -> 0) before returning to idle
+    } else if (isEnterExit(prevAnim) && (nextAnim === "idle" || nextAnim === "sleepy")) {
+      // Gracefully reverse enter frames (1 -> 0) before settling into idle/sleepy
       curStripRef.current = prevAnim as StripKey;
       curFrameRef.current = 1;
       phaseRef.current = "exit";
-      exitToRef.current = "idle";
+      exitToRef.current = nextAnim;
     } else if (nextAnim === "sync") {
       curStripRef.current = "obsidian";
       curFrameRef.current = 2;
       phaseRef.current = "loop";
       syncToggleRef.current = 0;
       exitToRef.current = null;
-    } else if (nextAnim === "idle" || nextAnim === "talk") {
+    } else if (nextAnim === "idle" || nextAnim === "talk" || nextAnim === "sleepy") {
       curStripRef.current = nextAnim;
       curFrameRef.current = 0;
       phaseRef.current = "loop";
@@ -223,6 +224,8 @@ export function HermesMascot({
         phaseRef.current === "exit" ||
         anim === "idle" ||
         anim === "talk" ||
+        anim === "thinking" ||
+        anim === "sleepy" ||
         anim === "obsidian" ||
         anim === "hindsight" ||
         anim === "sync"
@@ -261,9 +264,13 @@ export function HermesMascot({
             ? 125 // 8 FPS swirling magic loops
             : anim === "talk"
               ? 155 // ~6.5 FPS lively speaking cycle
-              : anim === "idle"
-                ? 280 // calm ~3.6 FPS floating coat wave
-                : 300;
+              : anim === "thinking"
+                ? 240 // ~4.2 FPS thoughtful pondering loop
+                : anim === "sleepy"
+                  ? 420 // ~2.4 FPS peaceful breathing doze
+                  : anim === "idle"
+                    ? 280 // calm ~3.6 FPS floating coat wave
+                    : 300;
 
       if (!dirtyRef.current && now - lastStep < stepMs) return;
 
@@ -283,13 +290,13 @@ export function HermesMascot({
             phaseRef.current = "loop";
             const dest = exitToRef.current;
             exitToRef.current = null;
-            if (dest === "idle" || dest === "talk") {
+            if (dest === "idle" || dest === "talk" || dest === "sleepy") {
               curStripRef.current = dest;
               curFrameRef.current = 0;
             }
           }
-        } else if (anim === "obsidian" || anim === "hindsight") {
-          // Loop cast frames 2 -> 3 -> 4 -> 5
+        } else if (anim === "obsidian" || anim === "hindsight" || anim === "thinking") {
+          // Loop frames 2 -> 3 -> 4 -> 5
           curFrameRef.current =
             curFrameRef.current >= 5 || curFrameRef.current < 2
               ? 2
@@ -302,7 +309,7 @@ export function HermesMascot({
           } else {
             curFrameRef.current += 1;
           }
-        } else if (anim === "idle" || anim === "talk") {
+        } else if (anim === "idle" || anim === "talk" || anim === "sleepy") {
           curFrameRef.current = (curFrameRef.current + 1) % 6;
         }
       }
