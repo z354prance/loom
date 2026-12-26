@@ -16,6 +16,7 @@ function inferMessageMood(content: string, toolCount: number): MascotMood {
 interface Props {
   messages: Message[];
   sending: boolean;
+  compacting?: boolean;
   streamingText: string;
   streamingThinking?: string;
   streamingTools?: LiveToolCall[];
@@ -45,6 +46,7 @@ function formatToolName(raw: string): string {
 export function ChatStream({
   messages,
   sending,
+  compacting = false,
   streamingText,
   streamingThinking,
   streamingTools = [],
@@ -155,6 +157,40 @@ export function ChatStream({
     );
   }
 
+  // Compute a single live mood for the persistent bottom-right Hermes companion
+  let companionMood: MascotMood = "idle";
+  let companionLabel = "";
+  if (compacting) {
+    companionMood = "thinking";
+    companionLabel = "compacting…";
+  } else if (sending) {
+    if (streamingTools.some((t) => !t.done)) {
+      companionMood = "working";
+      companionLabel = "working…";
+    } else if (!streamingText) {
+      companionMood = "thinking";
+      companionLabel = "thinking…";
+    } else {
+      companionMood = "streaming";
+      companionLabel = "replying…";
+    }
+  } else {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m.role === "assistant" && m.model_used !== "compacted") {
+        let lastTools: ToolLog[] = [];
+        try {
+          lastTools = JSON.parse(m.tool_logs_json || "[]");
+        } catch {
+          lastTools = [];
+        }
+        const callCount = lastTools.filter((l) => l.name !== "thinking").length;
+        companionMood = inferMessageMood(m.content, callCount);
+        break;
+      }
+    }
+  }
+
   return (
     <div className="relative flex-1 min-h-0 flex flex-col">
       <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-5 sm:px-8 py-6 space-y-5">
@@ -203,7 +239,6 @@ export function ChatStream({
           const isSettling = msg.cost_usd <= 0 && Date.now() - new Date(msg.created_at).getTime() < 20000;
           const callTools = toolLogs.filter((l) => l.name !== "thinking");
           const thinkingLogs = toolLogs.filter((l) => l.name === "thinking");
-          const msgMood = inferMessageMood(msg.content, callTools.length);
           const thinkingToks = thinkingLogs.reduce(
             (sum, l) => sum + approxTokens(l.raw || l.summary || ""),
             0
@@ -264,7 +299,6 @@ export function ChatStream({
 
                 <div className="flex flex-wrap items-center gap-3 pt-0.5 text-[11px] text-[#666666]">
                   <span className="inline-flex items-center gap-1.5">
-                    <HermesMascot size="sm" mood={msgMood} />
                     <span>{msg.model_used || "hermes"}</span>
                     {callTools.length === 0 && thinkingLogs.length === 0 && (
                       <span className="text-amber-500/80">
@@ -297,16 +331,6 @@ export function ChatStream({
         {sending && (
           <div className="max-w-3xl mx-auto w-full space-y-2.5">
             <div className="flex items-center gap-2 text-xs text-[#a3a3a3]">
-              <HermesMascot
-                size="sm"
-                mood={
-                  streamingTools.some((t) => !t.done)
-                    ? "working"
-                    : !streamingText
-                      ? "thinking"
-                      : "streaming"
-                }
-              />
               <span className="text-[#e5e5e5]">{streamingModel || "hermes"}</span>
               {streamingStatus && <span className="text-amber-400">{streamingStatus}</span>}
             </div>
@@ -356,6 +380,16 @@ export function ChatStream({
           ↓ latest
         </button>
       )}
+
+      {/* Single persistent interactive Hermes companion */}
+      <div className="absolute bottom-4 right-5 z-10 hidden sm:flex flex-col items-center gap-1 select-none">
+        <HermesMascot size="companion" mood={companionMood} />
+        {companionLabel && (
+          <span className="text-[10px] tracking-wider text-amber-400/90">
+            {companionLabel}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

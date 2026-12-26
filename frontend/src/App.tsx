@@ -492,6 +492,7 @@ export default function App() {
           <ChatStream
             messages={messages}
             sending={sending}
+            compacting={compacting}
             streamingText={streamingText}
             streamingThinking={streamingThinking}
             streamingTools={streamingTools}
@@ -597,7 +598,7 @@ export default function App() {
         onClose={() => setMemoryProject(null)}
       />
 
-      <div className="fixed bottom-4 right-4 z-50 space-y-2 pointer-events-none">
+      <div className="fixed top-12 right-4 z-50 space-y-2 pointer-events-none">
         {toasts.map((t) => (
           <div key={t.id} className="px-3.5 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] bevel-panel text-xs font-medium flex items-center gap-2">
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)]" />

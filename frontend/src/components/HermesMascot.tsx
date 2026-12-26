@@ -9,14 +9,15 @@ export type MascotMood =
   | "oops";
 
 interface Props {
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "companion";
   mood?: MascotMood;
 }
 
 export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
   const isLg = size === "lg";
+  const isCompanion = size === "companion";
   const isMd = size === "md";
-  const px = isLg ? 92 : isMd ? 42 : 34;
+  const px = isLg ? 92 : isCompanion ? 64 : isMd ? 42 : 34;
   const active =
     mood === "thinking" || mood === "working" || mood === "streaming";
   const [hovered, setHovered] = useState(false);
@@ -47,11 +48,17 @@ export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
 
   const wrapClass = isLg
     ? "relative inline-flex items-center justify-center mascot-float select-none shrink-0 drop-shadow-[0_6px_18px_rgba(245,158,11,0.28)]"
-    : `relative inline-flex items-center justify-center rounded-xl bg-[#141222] border hover:border-amber-400/70 transition-colors p-0.5 select-none shrink-0 ${
-        active
-          ? "border-amber-400/55 shadow-[0_0_14px_rgba(245,158,11,0.22)]"
-          : "border-amber-500/30 shadow-[0_2px_10px_rgba(245,158,11,0.14)]"
-      }`;
+    : isCompanion
+      ? `relative inline-flex items-center justify-center select-none shrink-0 transition-transform hover:scale-105 cursor-default ${
+          active
+            ? "drop-shadow-[0_4px_16px_rgba(245,158,11,0.38)]"
+            : "drop-shadow-[0_4px_14px_rgba(245,158,11,0.22)]"
+        }`
+      : `relative inline-flex items-center justify-center rounded-xl bg-[#141222] border hover:border-amber-400/70 transition-colors p-0.5 select-none shrink-0 ${
+          active
+            ? "border-amber-400/55 shadow-[0_0_14px_rgba(245,158,11,0.22)]"
+            : "border-amber-500/30 shadow-[0_2px_10px_rgba(245,158,11,0.14)]"
+        }`;
 
   return (
     <span
@@ -67,9 +74,9 @@ export function HermesMascot({ size = "lg", mood = "idle" }: Props) {
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
       >
-        {/* Ambient golden halo for large mascot */}
-        {isLg && (
-          <circle cx="48" cy="50" r="38" fill={`url(#${glowId})`} opacity="0.55" />
+        {/* Ambient golden halo for large & companion mascot */}
+        {(isLg || isCompanion) && (
+          <circle cx="48" cy="50" r="38" fill={`url(#${glowId})`} opacity={isLg ? "0.55" : "0.35"} />
         )}
 
         <g className={bodyMotionClass}>
