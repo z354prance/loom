@@ -6,10 +6,9 @@ import { MarkdownContent } from "./MarkdownContent";
 const OOPS_RE =
   /\b(error|failed|couldn't|could not|unable to|sorry|can't|cannot|denied|timed out)\b/i;
 
-export function inferMessageMood(content: string, toolCount: number): MascotMood {
+export function inferMessageMood(content: string, _toolCount: number): MascotMood {
   const head = content.trim().slice(0, 160);
   if (!head || OOPS_RE.test(head)) return "oops";
-  if (toolCount > 0) return "happy";
   return "idle";
 }
 
@@ -247,8 +246,8 @@ export function ChatStream({
     <div className="relative flex-1 min-h-0 flex flex-col">
       <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
         <div className="max-w-4xl mx-auto w-full flex items-start gap-2 sm:gap-3">
-          {/* Sticky top-left Fairy Godfather companion (116px, matches empty state) */}
-          <div className="hidden sm:flex flex-col items-center gap-1.5 shrink-0 sticky top-2 pt-1 w-[116px] select-none z-20">
+          {/* Sticky top-left Fairy Godfather companion (168px, matches empty state) */}
+          <div className="hidden sm:flex flex-col items-center gap-1.5 shrink-0 sticky top-2 pt-1 w-[148px] select-none z-20">
             <div ref={companionRef}>
               <HermesMascot
                 size="lg"
@@ -260,7 +259,7 @@ export function ChatStream({
             </div>
             {companionLabel && (
               <span
-                className={`text-[10px] tracking-wider text-center leading-tight max-w-[116px] ${
+                className={`text-[10px] tracking-wider text-center leading-tight max-w-[148px] ${
                   companionMood === "cast-obsidian"
                     ? "text-purple-400/95"
                     : companionMood === "cast-hindsight"

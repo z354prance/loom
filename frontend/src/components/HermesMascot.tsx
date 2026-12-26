@@ -61,7 +61,7 @@ export function HermesMascot({
   const isCompanion = size === "companion";
   const isPrompt = size === "prompt";
   const isMd = size === "md";
-  const px = isLg ? 116 : isCompanion ? 84 : isPrompt ? 56 : isMd ? 48 : 38;
+  const px = isLg ? 168 : isCompanion ? 104 : isPrompt ? 64 : isMd ? 54 : 42;
   const showOverlays = isLg || isCompanion;
 
   const [hovered, setHovered] = useState(false);
@@ -436,12 +436,12 @@ export function HermesMascot({
           aria-hidden="true"
         >
           <path
-            d="M47 7h2v2h2v2h-2v2h-2v-2h-2V9h2V7z"
+            d="M47 8h1v1.5h1.5v1H48V12h-1v-1.5h-1.5v-1H47V8z"
             fill="#FEF08A"
             className="fg-pixel-spark"
           />
-          <rect x="17" y="6" width="2" height="2" fill="#FDE047" className="fg-pixel-spark" style={{ animationDelay: "220ms" }} />
-          <rect x="52" y="16" width="2" height="2" fill="#F59E0B" className="fg-pixel-spark" style={{ animationDelay: "380ms" }} />
+          <rect x="17" y="7" width="1.5" height="1.5" fill="#FDE047" className="fg-pixel-spark" style={{ animationDelay: "220ms" }} />
+          <rect x="51" y="16" width="1.5" height="1.5" fill="#F59E0B" className="fg-pixel-spark" style={{ animationDelay: "380ms" }} />
         </svg>
       )}
 
@@ -452,12 +452,12 @@ export function HermesMascot({
           fill="none"
           aria-hidden="true"
         >
-          <path d="M47 5h2v2h2v2h-2v2h-2V9h-2V7h2V5z" fill="#FEF08A" className="fg-pixel-spark" />
-          <path d="M12 10h2v2h2v2h-2v2h-2v-2h-2v-2h2v-2z" fill="#C084FC" className="fg-pixel-spark" style={{ animationDelay: "180ms" }} />
-          <rect x="54" y="13" width="3" height="3" fill="#F59E0B" className="fg-pixel-spark" style={{ animationDelay: "280ms" }} />
-          <rect x="26" y="3" width="2" height="2" fill="#FDE047" className="fg-pixel-spark" style={{ animationDelay: "380ms" }} />
-          <rect x="16" y="21" width="2" height="2" fill="#E9D5FF" className="fg-pixel-spark" style={{ animationDelay: "460ms" }} />
-          <rect x="50" y="21" width="2" height="2" fill="#FBBF24" className="fg-pixel-spark" style={{ animationDelay: "520ms" }} />
+          <path d="M47 6h1v1.5h1.5v1H48V10h-1V8.5h-1.5v-1H47V6z" fill="#FEF08A" className="fg-pixel-spark" />
+          <path d="M13 11h1v1.5h1.5v1H14V15h-1v-1.5h-1.5v-1H13V11z" fill="#C084FC" className="fg-pixel-spark" style={{ animationDelay: "180ms" }} />
+          <rect x="53" y="13" width="1.5" height="1.5" fill="#F59E0B" className="fg-pixel-spark" style={{ animationDelay: "280ms" }} />
+          <rect x="26" y="4" width="1.5" height="1.5" fill="#FDE047" className="fg-pixel-spark" style={{ animationDelay: "380ms" }} />
+          <rect x="16" y="21" width="1.5" height="1.5" fill="#E9D5FF" className="fg-pixel-spark" style={{ animationDelay: "460ms" }} />
+          <rect x="50" y="21" width="1.5" height="1.5" fill="#FBBF24" className="fg-pixel-spark" style={{ animationDelay: "520ms" }} />
         </svg>
       )}
 
