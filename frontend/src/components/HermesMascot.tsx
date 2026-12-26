@@ -25,22 +25,22 @@ interface Props {
   title?: string;
 }
 
-/**
- * Drop cohesive pixel-art pose sprites here once generated:
- *   thinking:       "/sprites/fg-thinking.png",
- *   streaming:      "/sprites/fg-streaming.png",
- *   "cast-obsidian":"/sprites/fg-cast-obsidian.png",
- *   "cast-hindsight":"/sprites/fg-cast-hindsight.png",
- *
- * Mobile chibi pair (for variant="chibi"):
- *   chibiIdle:      "/sprites/fg-chibi-idle.png",
- *   chibiHappy:     "/sprites/fg-chibi-happy.png",
- */
 const SPRITE_URLS = {
-  idle: "/sprites/fg-idle.png",
+  idle1: "/sprites/fg-idle-1.png",
+  idle2: "/sprites/fg-idle-2.png",
+  blink: "/sprites/fg-idle-blink.png",
+  talk1: "/sprites/fg-talk-1.png",
+  talk2: "/sprites/fg-talk-2.png",
+  thinking: "/sprites/fg-thinking.png",
+  obsidian1: "/sprites/fg-obsidian-1.png",
+  obsidian2: "/sprites/fg-obsidian-2.png",
+  hindsight1: "/sprites/fg-hindsight-1.png",
+  hindsight2: "/sprites/fg-hindsight-2.png",
   happy: "/sprites/fg-happy.png",
   oops: "/sprites/fg-oops.png",
 } as const;
+
+type SpriteKey = keyof typeof SPRITE_URLS;
 
 let spritesPreloaded = false;
 function preloadSprites() {
@@ -69,6 +69,8 @@ export function HermesMascot({
 
   const [hovered, setHovered] = useState(false);
   const [poked, setPoked] = useState(false);
+  const [frameTick, setFrameTick] = useState(0);
+  const [blinking, setBlinking] = useState(false);
   const pokeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -85,18 +87,95 @@ export function HermesMascot({
         ? "happy"
         : mood;
 
+  // Frame-by-frame animation timers matched to each mood's natural rhythm
+  useEffect(() => {
+    let intervalMs: number | null = null;
+    if (effectiveMood === "streaming") {
+      intervalMs = 260;
+    } else if (
+      effectiveMood === "cast-obsidian" ||
+      effectiveMood === "cast-hindsight" ||
+      effectiveMood === "working"
+    ) {
+      intervalMs = 420;
+    } else if (effectiveMood === "cast-sync") {
+      intervalMs = 480;
+    } else if (effectiveMood === "idle" || effectiveMood === "listening") {
+      intervalMs = 950;
+    }
+
+    if (intervalMs === null) {
+      setFrameTick(0);
+      return;
+    }
+    const id = window.setInterval(() => {
+      setFrameTick((t) => (t + 1) % 4);
+    }, intervalMs);
+    return () => window.clearInterval(id);
+  }, [effectiveMood]);
+
+  // Natural periodic eye blink while hovering calmly in idle / listening
+  useEffect(() => {
+    if (effectiveMood !== "idle" && effectiveMood !== "listening") {
+      setBlinking(false);
+      return;
+    }
+    let alive = true;
+    let blinkTimeout: number | undefined;
+    let unblinkTimeout: number | undefined;
+
+    const scheduleBlink = () => {
+      const wait = 3400 + Math.random() * 2600;
+      blinkTimeout = window.setTimeout(() => {
+        if (!alive) return;
+        setBlinking(true);
+        unblinkTimeout = window.setTimeout(() => {
+          if (!alive) return;
+          setBlinking(false);
+          scheduleBlink();
+        }, 150);
+      }, wait);
+    };
+
+    scheduleBlink();
+    return () => {
+      alive = false;
+      if (blinkTimeout !== undefined) window.clearTimeout(blinkTimeout);
+      if (unblinkTimeout !== undefined) window.clearTimeout(unblinkTimeout);
+    };
+  }, [effectiveMood]);
+
   const isCasting =
     effectiveMood === "working" ||
     effectiveMood === "cast-obsidian" ||
     effectiveMood === "cast-hindsight" ||
     effectiveMood === "cast-sync";
 
-  const activeLayer: keyof typeof SPRITE_URLS =
-    effectiveMood === "happy" || effectiveMood === "celebrate"
-      ? "happy"
-      : effectiveMood === "oops"
-        ? "oops"
-        : "idle";
+  let activeLayer: SpriteKey;
+  if (effectiveMood === "happy" || effectiveMood === "celebrate") {
+    activeLayer = "happy";
+  } else if (effectiveMood === "oops") {
+    activeLayer = "oops";
+  } else if (effectiveMood === "thinking" || effectiveMood === "curious") {
+    activeLayer = "thinking";
+  } else if (effectiveMood === "sleepy") {
+    activeLayer = "blink";
+  } else if (effectiveMood === "streaming") {
+    activeLayer = frameTick % 2 === 0 ? "talk1" : "talk2";
+  } else if (effectiveMood === "cast-obsidian") {
+    activeLayer = frameTick % 2 === 0 ? "obsidian1" : "obsidian2";
+  } else if (effectiveMood === "cast-hindsight") {
+    activeLayer = frameTick % 2 === 0 ? "hindsight1" : "hindsight2";
+  } else if (effectiveMood === "cast-sync") {
+    const seq: SpriteKey[] = ["obsidian1", "hindsight1", "obsidian2", "hindsight2"];
+    activeLayer = seq[frameTick % seq.length];
+  } else if (effectiveMood === "working") {
+    activeLayer = frameTick % 2 === 0 ? "obsidian1" : "talk1";
+  } else if (effectiveMood === "surprised") {
+    activeLayer = "talk1";
+  } else {
+    activeLayer = blinking ? "blink" : frameTick % 2 === 0 ? "idle1" : "idle2";
+  }
 
   const active =
     effectiveMood === "thinking" ||
@@ -116,11 +195,9 @@ export function HermesMascot({
               ? "fg-sleep-breathe brightness-90"
               : effectiveMood === "oops"
                 ? "fg-sigh-step"
-                : effectiveMood === "listening"
-                  ? "translate-x-[1px]"
-                  : effectiveMood === "happy"
-                    ? "fg-poke-pop"
-                    : "fg-idle-step";
+                : effectiveMood === "happy"
+                  ? "fg-poke-pop"
+                  : "fg-idle-step";
 
   const glowClass =
     effectiveMood === "cast-obsidian"
@@ -139,12 +216,9 @@ export function HermesMascot({
                   ? "drop-shadow-[0_5px_16px_rgba(245,158,11,0.3)]"
                   : "drop-shadow-[0_4px_14px_rgba(147,51,234,0.24)]";
 
-  const wrapClass = isLg || isMd
-    ? `relative inline-flex items-center justify-center select-none shrink-0 transition-[transform,filter] duration-300 ease-out ${
-        onClick ? "cursor-pointer active:scale-95" : "cursor-default"
-      } ${glowClass}`
-    : isCompanion || isPrompt
-      ? `relative inline-flex items-center justify-center select-none shrink-0 transition-[transform,filter] duration-300 ease-out hover:scale-105 ${
+  const wrapClass =
+    isLg || isMd || isCompanion || isPrompt
+      ? `relative inline-flex items-center justify-center select-none shrink-0 transition-[transform,filter] duration-300 ease-out ${
           onClick ? "cursor-pointer active:scale-95" : "cursor-default"
         } ${glowClass}`
       : `relative inline-flex items-center justify-center rounded-lg bg-[#080808] border hover:border-amber-400/70 transition-colors p-0.5 select-none shrink-0 ${
@@ -152,6 +226,12 @@ export function HermesMascot({
             ? "border-amber-400/55 shadow-[0_0_12px_rgba(245,158,11,0.22)]"
             : "border-purple-500/35"
         }`;
+
+  // Use snappier swap for blinks & talking, soft cross-fade for mood changes
+  const fadeClass =
+    blinking || effectiveMood === "streaming"
+      ? "transition-opacity duration-100 ease-out"
+      : "transition-opacity duration-200 ease-out";
 
   function handleClick() {
     if (mood === "idle") {
@@ -185,9 +265,9 @@ export function HermesMascot({
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      {/* Stacked sprite layers cross-fade smoothly so pose changes never snap */}
+      {/* Stacked preloaded sprite layers for silky zero-flicker animation */}
       <span className={`relative block w-full h-full pointer-events-none ${motionClass}`}>
-        {(Object.keys(SPRITE_URLS) as Array<keyof typeof SPRITE_URLS>).map((key) => (
+        {(Object.keys(SPRITE_URLS) as SpriteKey[]).map((key) => (
           <img
             key={key}
             src={SPRITE_URLS[key]}
@@ -196,7 +276,7 @@ export function HermesMascot({
             width={px}
             height={px}
             draggable={false}
-            className={`fg-sprite absolute inset-0 w-full h-full object-contain transition-opacity duration-200 ease-out ${
+            className={`fg-sprite absolute inset-0 w-full h-full object-contain ${fadeClass} ${
               key === activeLayer ? "opacity-100" : "opacity-0"
             }`}
           />
