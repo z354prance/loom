@@ -312,6 +312,28 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  useEffect(() => {
+    if (sleepyTimerRef.current !== null) {
+      window.clearTimeout(sleepyTimerRef.current);
+      sleepyTimerRef.current = null;
+    }
+    if (sending || compacting || composerActive || reaction) {
+      setIsSleepy(false);
+      return;
+    }
+    sleepyTimerRef.current = window.setTimeout(() => setIsSleepy(true), 90000);
+    return () => {
+      if (sleepyTimerRef.current !== null) window.clearTimeout(sleepyTimerRef.current);
+    };
+  }, [sending, compacting, composerActive, reaction, messages.length, activeTaskId]);
+
+  useEffect(() => {
+    return () => {
+      if (reactionTimerRef.current !== null) window.clearTimeout(reactionTimerRef.current);
+      if (sleepyTimerRef.current !== null) window.clearTimeout(sleepyTimerRef.current);
+    };
+  }, []);
+
   if (!authState.checked) {
     return <div className="h-full flex items-center justify-center text-xs text-[var(--muted-foreground)]">Loading Loom...</div>;
   }
@@ -400,28 +422,6 @@ export default function App() {
       : !streamingText
         ? "thinking"
         : "streaming";
-
-  useEffect(() => {
-    if (sleepyTimerRef.current !== null) {
-      window.clearTimeout(sleepyTimerRef.current);
-      sleepyTimerRef.current = null;
-    }
-    if (sending || compacting || composerActive || reaction) {
-      setIsSleepy(false);
-      return;
-    }
-    sleepyTimerRef.current = window.setTimeout(() => setIsSleepy(true), 90000);
-    return () => {
-      if (sleepyTimerRef.current !== null) window.clearTimeout(sleepyTimerRef.current);
-    };
-  }, [sending, compacting, composerActive, reaction, messages.length, activeTaskId]);
-
-  useEffect(() => {
-    return () => {
-      if (reactionTimerRef.current !== null) window.clearTimeout(reactionTimerRef.current);
-      if (sleepyTimerRef.current !== null) window.clearTimeout(sleepyTimerRef.current);
-    };
-  }, []);
 
   let companionMood: MascotMood = lastReplyMood;
   let companionLabel = "";
