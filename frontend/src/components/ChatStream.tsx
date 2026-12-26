@@ -245,6 +245,33 @@ export function ChatStream({
   return (
     <div className="relative flex-1 min-h-0 flex flex-col">
       <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
+        {/* Compact sticky mobile companion strip */}
+        <div className="flex sm:hidden items-center gap-2.5 sticky top-0 z-20 -mx-4 -mt-6 px-4 py-1.5 mb-3 bg-black/90 backdrop-blur-sm border-b border-[#161616] select-none">
+          <HermesMascot
+            size="md"
+            variant="chibi"
+            mood={companionMood}
+            onClick={onPokeCompanion}
+            onDoubleClick={onDoubleClickCompanion}
+            title="Fairy Godfather · tap to say hi"
+          />
+          <span
+            className={`text-[11px] tracking-wider truncate ${
+              !companionLabel
+                ? "text-[#525252]"
+                : companionMood === "cast-obsidian"
+                  ? "text-purple-400/95"
+                  : companionMood === "cast-hindsight"
+                    ? "text-cyan-400/95"
+                    : companionMood === "cast-sync"
+                      ? "text-purple-300/95"
+                      : "text-amber-400/90"
+            }`}
+          >
+            {companionLabel || (activeProject ? activeProject.name : "fairy godfather")}
+          </span>
+        </div>
+
         <div className="max-w-4xl mx-auto w-full flex items-start gap-2 sm:gap-3">
           {/* Sticky top-left Fairy Godfather companion (168px, matches empty state) */}
           <div className="hidden sm:flex flex-col items-center gap-1.5 shrink-0 sticky top-2 pt-1 w-[148px] select-none z-20">

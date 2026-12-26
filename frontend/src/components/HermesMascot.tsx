@@ -18,6 +18,7 @@ export type MascotMood =
 
 interface Props {
   size?: "sm" | "md" | "lg" | "companion" | "prompt";
+  variant?: "full" | "chibi";
   mood?: MascotMood;
   onClick?: () => void;
   onDoubleClick?: () => void;
@@ -30,6 +31,10 @@ interface Props {
  *   streaming:      "/sprites/fg-streaming.png",
  *   "cast-obsidian":"/sprites/fg-cast-obsidian.png",
  *   "cast-hindsight":"/sprites/fg-cast-hindsight.png",
+ *
+ * Mobile chibi pair (for variant="chibi"):
+ *   chibiIdle:      "/sprites/fg-chibi-idle.png",
+ *   chibiHappy:     "/sprites/fg-chibi-happy.png",
  */
 const SPRITE_URLS = {
   idle: "/sprites/fg-idle.png",
@@ -49,11 +54,13 @@ function preloadSprites() {
 
 export function HermesMascot({
   size = "lg",
+  variant = "full",
   mood = "idle",
   onClick,
   onDoubleClick,
   title,
 }: Props) {
+  void variant;
   const isLg = size === "lg";
   const isCompanion = size === "companion";
   const isPrompt = size === "prompt";
