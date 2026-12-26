@@ -173,16 +173,24 @@ export function ChatStream({
     window.speechSynthesis.speak(utter);
   }
 
+  const firstMsgTaskId = messages[0]?.task_id;
+
   // Scroll to the most recent message once when opening or switching into an existing chat
   useEffect(() => {
     const el = scrollRef.current;
-    if (!taskId || messages.length === 0 || !el) return;
+    if (!taskId || messages.length === 0 || firstMsgTaskId !== taskId || !el) return;
     if (scrolledTaskRef.current !== taskId) {
-      el.scrollTop = el.scrollHeight;
-      setShowScrollBtn(false);
       scrolledTaskRef.current = taskId;
+      window.requestAnimationFrame(() => {
+        el.scrollTop = el.scrollHeight;
+        setShowScrollBtn(false);
+        window.requestAnimationFrame(() => {
+          el.scrollTop = el.scrollHeight;
+          setShowScrollBtn(false);
+        });
+      });
     }
-  }, [taskId, messages.length]);
+  }, [taskId, messages.length, firstMsgTaskId]);
 
   // Scroll your new prompt to the top so you can read Hermes's answer from the beginning
   useEffect(() => {
