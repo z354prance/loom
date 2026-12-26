@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import type { LiveToolCall, Message, ToolLog } from "../types";
+import type { LiveToolCall, Message, Project, SystemStatus, ToolLog } from "../types";
 import { HermesMascot, type MascotMood } from "./HermesMascot";
+import { MarkdownContent } from "./MarkdownContent";
 
 const OOPS_RE =
   /\b(error|failed|couldn't|could not|unable to|sorry|can't|cannot|denied|timed out)\b/i;
@@ -11,7 +12,6 @@ function inferMessageMood(content: string, toolCount: number): MascotMood {
   if (toolCount > 0) return "happy";
   return "idle";
 }
-import { MarkdownContent } from "./MarkdownContent";
 
 interface Props {
   messages: Message[];
@@ -21,15 +21,17 @@ interface Props {
   streamingTools?: LiveToolCall[];
   streamingModel: string;
   streamingStatus: string;
+  status: SystemStatus | null;
+  activeProject: Project | null;
   onStarterPrompt: (prompt: string) => void;
   onCopy: (text: string) => void;
 }
 
 const STARTERS = [
-  { title: "Recall from Hindsight", sub: "Cross-session memory", prompt: "What do you remember about my homelab setup and Obsidian vault?" },
-  { title: "Save a note to Obsidian", sub: "Direct /vault write", prompt: "Create a quick scratch note in /vault/ideas.md for my next homelab project." },
-  { title: "Build & preview an app", sub: "Live /preview/ split-pane", prompt: "Scaffold a small web dashboard and tell me what port the dev server runs on." },
-  { title: "Generate an image", sub: "Via Hermes image_generate", prompt: "Generate an image of a sleek minimalist homelab server rack." }
+  { label: "Recall from Hindsight", prompt: "What do you remember about my homelab setup and Obsidian vault?" },
+  { label: "Save a note to Obsidian", prompt: "Create a quick scratch note in /vault/ideas.md for my next homelab project." },
+  { label: "Build & preview an app", prompt: "Scaffold a small web dashboard and tell me what port the dev server runs on." },
+  { label: "Generate an image", prompt: "Generate an image of a sleek minimalist homelab server rack." }
 ];
 
 function approxTokens(text: string): number {
@@ -57,6 +59,8 @@ export function ChatStream({
   streamingTools = [],
   streamingModel,
   streamingStatus,
+  status,
+  activeProject,
   onStarterPrompt,
   onCopy
 }: Props) {
@@ -133,32 +137,71 @@ export function ChatStream({
   }, [sending, streamingText, streamingThinking, streamingTools.length]);
 
   if (messages.length === 0) {
+    const mainModel = status?.hermes.default_model?.split("/").pop() || "hermes-agent";
+    const localModel = status?.m4_mini.model || "qwen3.5-9b-mlx";
+    const localOk = status?.m4_mini.online ?? false;
+    const hasMem = !!(activeProject?.shared_memory && activeProject.shared_memory.trim());
+
     return (
-      <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-4 sm:px-6 py-6">
-        <div className="max-w-2xl mx-auto h-full flex flex-col justify-center items-center py-8 space-y-6">
-          <div className="flex flex-col items-center text-center space-y-3">
-            <HermesMascot size="lg" mood="idle" />
-            <div className="space-y-1">
-              <h2 className="text-xl font-semibold tracking-tight text-[var(--foreground)]">
-                What are we working on?
-              </h2>
-              <p className="text-xs text-[var(--muted-foreground)] max-w-md">
-                Hermes has your Hindsight memory, Obsidian vault, and live app preview ready.
-              </p>
+      <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-5 sm:px-8 py-8">
+        <div className="max-w-3xl space-y-5">
+          <div className="border border-amber-500/45 bg-[#040404] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#1f1f1f]">
+              <div className="flex items-center gap-3">
+                <HermesMascot size="lg" mood="idle" />
+                <div className="space-y-1">
+                  <div className="text-xs font-bold tracking-wider text-amber-400">
+                    HERMES AGENT · {activeProject ? activeProject.name.toUpperCase() : "READY"}
+                  </div>
+                  <div className="text-[11px] text-[#737373]">
+                    {activeProject
+                      ? hasMem
+                        ? "shared project memory loaded on first turn"
+                        : "no shared project memory yet ([mem] to add)"
+                      : "stateful session · hindsight memory · obsidian /vault"}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs leading-6">
+              <div>
+                <div className="text-amber-400">▸ Model</div>
+                <div className="pl-3 text-[#e5e5e5]">{mainModel}</div>
+                <div className="pl-3 text-[#737373]">
+                  local: {localModel} ({localOk ? `${status?.m4_mini.latency_ms ?? 0}ms` : "offline"})
+                </div>
+              </div>
+              <div>
+                <div className="text-amber-400">▸ Connected</div>
+                <div className="pl-3 text-[#d4d4d4]">
+                  <span className="text-[#34d399]">●</span> hindsight mcp
+                </div>
+                <div className="pl-3 text-[#d4d4d4]">
+                  <span className="text-[#34d399]">●</span> obsidian /vault
+                </div>
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-[#1f1f1f] text-[11px] text-[#737373]">
+              commands: <span className="text-[#e5e5e5]">/compact</span> ·{" "}
+              <span className="text-[#e5e5e5]">/review</span> ·{" "}
+              <span className="text-[#e5e5e5]">/summarize</span> ·{" "}
+              <span className="text-[#e5e5e5]">/vault</span> ·{" "}
+              <span className="text-[#e5e5e5]">⌘K</span>
             </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full">
+
+          <div className="space-y-1.5 text-xs">
+            <div className="text-[11px] uppercase tracking-wider text-[#666666]">quick start</div>
             {STARTERS.map((s) => (
               <button
-                key={s.title}
+                key={s.label}
                 onClick={() => onStarterPrompt(s.prompt)}
-                className="group text-left p-3.5 rounded-xl border border-[var(--border)] bg-[var(--card)]/80 hover:bg-[var(--card)] hover:border-[var(--primary)]/45 transition-all space-y-1"
+                className="w-full text-left px-2 py-1.5 hover:bg-white/[0.04] flex items-center gap-2 transition-colors group"
               >
-                <div className="text-xs font-semibold flex items-center justify-between gap-2 text-[var(--foreground)]">
-                  <span>{s.title}</span>
-                  <span className="font-mono text-[var(--primary)] opacity-0 group-hover:opacity-100 transition-opacity">❯</span>
-                </div>
-                <div className="text-[11px] text-[var(--muted-foreground)]">{s.sub}</div>
+                <span className="text-amber-400">❯</span>
+                <span className="text-[#d4d4d4] group-hover:text-white">{s.label}</span>
               </button>
             ))}
           </div>
@@ -169,218 +212,203 @@ export function ChatStream({
 
   return (
     <div className="relative flex-1 min-h-0 flex flex-col">
-      <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-5">
-      {messages.map((msg, idx) => {
-        if (msg.role === "user") {
+      <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-5 sm:px-8 py-6 space-y-5">
+        {messages.map((msg, idx) => {
+          if (msg.role === "user") {
+            return (
+              <div
+                key={msg.id}
+                className={`max-w-3xl ${idx > 0 ? "pt-4 border-t border-[#161616]" : ""}`}
+              >
+                <div className="flex items-start gap-2.5 text-sm leading-relaxed">
+                  <span className="font-bold text-amber-400 select-none shrink-0">❯</span>
+                  <div className="whitespace-pre-wrap text-white min-w-0 flex-1">{msg.content}</div>
+                </div>
+              </div>
+            );
+          }
+
+          let toolLogs: ToolLog[] = [];
+          try {
+            toolLogs = JSON.parse(msg.tool_logs_json || "[]");
+          } catch {
+            toolLogs = [];
+          }
+
+          if (msg.model_used === "compacted") {
+            const label = toolLogs[0]?.summary || "context reset";
+            return (
+              <div key={msg.id} className="max-w-3xl py-2">
+                <details className="group text-[11px] text-[#737373]">
+                  <summary className="list-none cursor-pointer flex items-center gap-2 select-none hover:text-amber-400 transition-colors [&::-webkit-details-marker]:hidden">
+                    <span className="flex-1 border-t border-[#1f1f1f]" />
+                    <span className="shrink-0">
+                      compacted ({label}) · fresh context <span className="inline-block transition-transform group-open:rotate-90">▸</span>
+                    </span>
+                    <span className="flex-1 border-t border-[#1f1f1f]" />
+                  </summary>
+                  <div className="mt-2 p-3 border border-[#1f1f1f] bg-[#050505] text-xs text-[#a3a3a3]">
+                    <MarkdownContent content={msg.content} />
+                  </div>
+                </details>
+              </div>
+            );
+          }
+
+          const isSettling = msg.cost_usd <= 0 && Date.now() - new Date(msg.created_at).getTime() < 20000;
+          const callTools = toolLogs.filter((l) => l.name !== "thinking");
+          const thinkingLogs = toolLogs.filter((l) => l.name === "thinking");
+          const msgMood = inferMessageMood(msg.content, callTools.length);
+          const thinkingToks = thinkingLogs.reduce(
+            (sum, l) => sum + approxTokens(l.raw || l.summary || ""),
+            0
+          );
+
           return (
-            <div
-              key={msg.id}
-              className={`max-w-3xl mx-auto ${idx > 0 ? "pt-2" : ""}`}
-            >
-              <div className="rounded-xl border border-[var(--border)]/70 bg-[var(--card)]/70 px-4 py-2.5 flex items-start gap-2.5 text-sm leading-relaxed">
-                <span className="font-mono font-bold text-amber-400 select-none shrink-0 mt-0.5">❯</span>
-                <div className="whitespace-pre-wrap text-[var(--foreground)] min-w-0 flex-1">{msg.content}</div>
+            <div key={msg.id} className="max-w-3xl space-y-2.5">
+              {/* Compact ASCII Tool Tree */}
+              {(callTools.length > 0 || thinkingLogs.length > 0) && (
+                <div className="pl-1 space-y-0.5 text-xs text-[#a3a3a3]">
+                  {callTools.length > 0 && (
+                    <details open className="group">
+                      <summary className="list-none cursor-pointer text-amber-400 hover:text-amber-300 select-none [&::-webkit-details-marker]:hidden">
+                        └─ <span className="inline-block transition-transform group-open:rotate-90">▸</span> Tool calls ({callTools.length})
+                      </summary>
+                      <div className="pl-4 space-y-0.5 mt-0.5">
+                        {callTools.map((log, i) => {
+                          const isLast = i === callTools.length - 1 && thinkingLogs.length === 0;
+                          const dur = typeof log.duration_s === "number" ? ` (${log.duration_s.toFixed(1)}s)` : "";
+                          return (
+                            <div key={i} className="truncate">
+                              <span className="text-amber-500">{isLast ? "└─ ●" : "├─ ●"}</span>{" "}
+                              <span className="text-[#e5e5e5]">{formatToolName(log.name)}</span>
+                              {log.summary && <span className="text-[#737373]"> {log.summary}</span>}
+                              {dur && <span className="text-[#525252]">{dur}</span>}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </details>
+                  )}
+
+                  {thinkingLogs.map((log, i) => {
+                    const body = log.raw || log.summary || "";
+                    return (
+                      <details key={i} className="group pl-4">
+                        <summary className="list-none cursor-pointer text-[#666666] hover:text-[#a3a3a3] select-none [&::-webkit-details-marker]:hidden">
+                          ├─ <span className="inline-block transition-transform group-open:rotate-90">▸</span> Thinking ~{approxTokens(body)} tokens
+                        </summary>
+                        <pre className="mt-1 pl-3 border-l border-[#1f1f1f] max-h-56 overflow-y-auto text-[11px] text-[#737373] whitespace-pre-wrap leading-relaxed">
+                          {body}
+                        </pre>
+                      </details>
+                    );
+                  })}
+
+                  <div className="pl-4 text-[#f59e0b]/90 text-[11px]">
+                    └─ Σ {thinkingToks > 0 ? `~${thinkingToks} thought · ` : ""}
+                    {isSettling ? "settling…" : `$${msg.cost_usd.toFixed(4)}`}
+                    {msg.cached_pct > 0 ? ` · ${msg.cached_pct}% cached` : ""}
+                  </div>
+                </div>
+              )}
+
+              {/* Left-rail Hermes Response */}
+              <div className="border-l-2 border-amber-500/55 pl-3.5 space-y-2.5">
+                <MarkdownContent content={msg.content} />
+
+                <div className="flex flex-wrap items-center gap-3 pt-0.5 text-[11px] text-[#666666]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <HermesMascot size="sm" mood={msgMood} />
+                    <span>{msg.model_used || "hermes"}</span>
+                    {callTools.length === 0 && thinkingLogs.length === 0 && (
+                      <span className="text-amber-500/80">
+                        · {isSettling ? "settling…" : `$${msg.cost_usd.toFixed(4)}`}
+                      </span>
+                    )}
+                  </span>
+                  <button
+                    onClick={() => handleCopyClick(msg.id, msg.content)}
+                    className={`transition-colors ${
+                      copiedId === msg.id ? "text-[#34d399]" : "hover:text-[#e5e5e5]"
+                    }`}
+                  >
+                    {copiedId === msg.id ? "[copied ✓]" : "[copy]"}
+                  </button>
+                  {hasTts && (
+                    <button
+                      onClick={() => toggleSpeak(msg.id, msg.content)}
+                      className="hover:text-[#e5e5e5] transition-colors"
+                    >
+                      {speakingId === msg.id ? "[stop]" : "[read]"}
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           );
-        }
+        })}
 
-        const isFree = msg.cost_usd === 0;
-        const createdMs = Date.parse(msg.created_at || "");
-        const isSettling = isFree && Number.isFinite(createdMs) && Date.now() - createdMs < 15000;
-        let toolLogs: ToolLog[] = [];
-        try {
-          toolLogs = JSON.parse(msg.tool_logs_json || "[]");
-        } catch {
-          toolLogs = [];
-        }
-
-        const callTools = toolLogs.filter((l) => l.name !== "thinking");
-        const thinkingLogs = toolLogs.filter((l) => l.name === "thinking");
-        const msgMood = inferMessageMood(msg.content, callTools.length);
-
-        return (
-          <div key={msg.id} className="max-w-3xl mx-auto space-y-2.5">
-            <div className="flex flex-wrap items-center gap-2.5 text-xs">
-              <HermesMascot size="md" mood={msgMood} />
-              <div className="flex flex-wrap items-center gap-2 min-w-0">
-                <span className="font-semibold font-mono text-[var(--foreground)]">{msg.model_used || "Hermes"}</span>
-                <span className={`px-2 py-0.5 rounded-md font-mono text-[11px] border ${isFree ? "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]" : "border-[var(--primary)]/30 bg-[var(--primary)]/10 text-[var(--primary)]"}`}>
-                  {isSettling ? "settling…" : `$${msg.cost_usd.toFixed(4)}`}{msg.cached_pct > 0 ? ` · ${msg.cached_pct}% cached` : ""}
-                </span>
-              </div>
+        {sending && (
+          <div className="max-w-3xl space-y-2.5">
+            <div className="flex items-center gap-2 text-xs text-[#a3a3a3]">
+              <HermesMascot
+                size="sm"
+                mood={
+                  streamingTools.some((t) => !t.done)
+                    ? "working"
+                    : !streamingText
+                      ? "thinking"
+                      : "streaming"
+                }
+              />
+              <span className="text-[#e5e5e5]">{streamingModel || "hermes"}</span>
+              {streamingStatus && <span className="text-amber-400">{streamingStatus}</span>}
             </div>
 
-            <div className="ml-5 pl-4 hermes-rail space-y-3">
-              <div className="space-y-1.5">
-                {callTools.length > 0 && (
-                  <details open className="group text-[11px] font-mono">
-                    <summary className="list-none cursor-pointer inline-flex items-center gap-1.5 text-[var(--primary)]/90 hover:text-[var(--primary)] select-none transition-colors [&::-webkit-details-marker]:hidden">
-                      <span className="inline-block transition-transform group-open:rotate-90">▸</span>
-                      <span>Tool calls ({callTools.length})</span>
-                    </summary>
-                    <div className="mt-1 pl-3 ml-1.5 border-l border-[var(--primary)]/35 space-y-1.5 text-[11px]">
-                      {callTools.map((log, i) => {
-                        const meta = [
-                          log.summary ? log.summary : "",
-                          typeof log.duration_s === "number" ? `(${log.duration_s.toFixed(1)}s)` : ""
-                        ].filter(Boolean).join(" ");
-                        return (
-                          <div key={i} className="space-y-0.5">
-                            <div className="flex items-center gap-1.5 text-[var(--foreground)]/90">
-                              <span className="text-[var(--primary)] text-[9px]">●</span>
-                              <span className="truncate">{formatToolName(log.name)}</span>
-                            </div>
-                            {meta && (
-                              <div className="pl-3.5 text-[var(--muted-foreground)] truncate flex items-center gap-1">
-                                <span className="text-[var(--primary)]/50">└─</span>
-                                <span className="truncate">{meta}</span>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
+            {streamingTools.length > 0 && (
+              <div className="pl-1 space-y-0.5 text-xs text-[#a3a3a3]">
+                <div className="text-amber-400">└─ ▾ Tool calls ({streamingTools.length})</div>
+                <div className="pl-4 space-y-0.5">
+                  {streamingTools.map((t, i) => (
+                    <div key={t.id} className="truncate">
+                      <span className={`text-amber-500 ${t.done ? "" : "animate-pulse"}`}>
+                        {i === streamingTools.length - 1 ? "└─ ●" : "├─ ●"}
+                      </span>{" "}
+                      <span className="text-[#e5e5e5]">{formatToolName(t.name)}</span>
+                      {t.args && <span className="text-[#737373]"> {t.args}</span>}
+                      {typeof t.duration_s === "number" && (
+                        <span className="text-[#525252]"> ({t.duration_s.toFixed(1)}s)</span>
+                      )}
                     </div>
-                  </details>
-                )}
-                {thinkingLogs.map((log, i) => {
-                  const body = log.raw || log.summary || "";
-                  return (
-                    <details key={i} className="group text-[11px] font-mono">
-                      <summary className="list-none cursor-pointer inline-flex items-center gap-1.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)] select-none transition-colors [&::-webkit-details-marker]:hidden">
-                        <span className="text-[var(--primary)]/80 inline-block transition-transform group-open:rotate-90">▸</span>
-                        <span>Thinking</span>
-                        <span className="text-[var(--muted-foreground)]/70">· ~{approxTokens(body)} tok</span>
-                      </summary>
-                      <pre className="mt-1.5 max-h-56 overflow-y-auto pl-3 ml-1.5 border-l border-[var(--border)] text-[11px] font-mono text-[var(--muted-foreground)] whitespace-pre-wrap leading-relaxed">
-                        {body}
-                      </pre>
-                    </details>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
+            )}
 
-              <MarkdownContent content={msg.content} />
-
-              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                <button
-                  onClick={() => handleCopyClick(msg.id, msg.content)}
-                  className={`px-2 py-1 rounded-md hover:bg-[var(--secondary)] text-xs transition-colors ${
-                    copiedId === msg.id
-                      ? "text-[var(--success)]"
-                      : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                  }`}
-                >
-                  {copiedId === msg.id ? "Copied ✓" : "Copy"}
-                </button>
-                {hasTts && (
-                  <button
-                    onClick={() => toggleSpeak(msg.id, msg.content)}
-                    className="px-2 py-1 rounded-md hover:bg-[var(--secondary)] text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                  >
-                    {speakingId === msg.id ? "Stop Audio" : "Read"}
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        );
-      })}
-
-      {sending && (
-        <div className="max-w-3xl mx-auto space-y-2.5">
-          <div className="flex items-center gap-2.5 text-xs">
-            <HermesMascot
-              size="md"
-              mood={
-                streamingTools.some((t) => !t.done)
-                  ? "working"
-                  : !streamingText
-                    ? "thinking"
-                    : "streaming"
-              }
-            />
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <span className="font-semibold font-mono">{streamingModel || "Hermes"}</span>
-              {streamingStatus && (
-                <span className="text-amber-300/90 font-mono text-[11px]">{streamingStatus}</span>
+            <div className="border-l-2 border-amber-500/75 pl-3.5">
+              {streamingText ? (
+                <div className="relative">
+                  <MarkdownContent content={streamingText} />
+                  <span className="stream-caret" />
+                </div>
+              ) : (
+                <span className="text-xs text-[#737373]">
+                  {streamingThinking ? "thinking…" : "connecting…"}
+                  <span className="stream-caret" />
+                </span>
               )}
             </div>
           </div>
-          <div className="ml-5 pl-4 hermes-rail space-y-2.5">
-            {streamingTools.length > 0 && (
-              <details open className="group text-[11px] font-mono">
-                <summary className="list-none cursor-pointer inline-flex items-center gap-1.5 text-[var(--primary)]/90 hover:text-[var(--primary)] select-none transition-colors [&::-webkit-details-marker]:hidden">
-                  <span className="inline-block transition-transform group-open:rotate-90">▸</span>
-                  <span>Tool calls ({streamingTools.length})</span>
-                </summary>
-                <div className="mt-1 pl-3 ml-1.5 border-l border-[var(--primary)]/35 space-y-1.5 text-[11px]">
-                  {streamingTools.map((t) => {
-                    const meta = [
-                      t.args ? t.args : "",
-                      typeof t.duration_s === "number" ? `(${t.duration_s.toFixed(1)}s)` : ""
-                    ].filter(Boolean).join(" ");
-                    return (
-                      <div key={t.id} className="space-y-0.5">
-                        <div className="flex items-center gap-1.5 text-[var(--foreground)]/90">
-                          <span className={`text-[var(--primary)] text-[9px] ${t.done ? "" : "animate-pulse"}`}>●</span>
-                          <span className="truncate">{formatToolName(t.name)}</span>
-                        </div>
-                        {meta && (
-                          <div className="pl-3.5 text-[var(--muted-foreground)] truncate flex items-center gap-1">
-                            <span className="text-[var(--primary)]/50">└─</span>
-                            <span className="truncate">{meta}</span>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </details>
-            )}
-            {streamingThinking && (
-              <details className="group text-[11px] font-mono">
-                <summary className="list-none cursor-pointer inline-flex items-center gap-1.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)] select-none transition-colors [&::-webkit-details-marker]:hidden">
-                  <span className="text-[var(--primary)]/80 inline-block transition-transform group-open:rotate-90">▸</span>
-                  {!streamingText && (
-                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--primary)] animate-pulse" />
-                  )}
-                  <span>{streamingText ? "Thought" : "Thinking…"}</span>
-                  <span className="text-[var(--muted-foreground)]/70">· ~{approxTokens(streamingThinking)} tok</span>
-                </summary>
-                <pre className="mt-1.5 max-h-56 overflow-y-auto pl-3 ml-1.5 border-l border-[var(--border)] text-[11px] font-mono text-[var(--muted-foreground)] whitespace-pre-wrap leading-relaxed">
-                  {streamingThinking}
-                </pre>
-              </details>
-            )}
-            {!streamingText && !streamingThinking && streamingTools.length === 0 && (
-              <div className="inline-flex items-center gap-2 text-xs font-mono text-[var(--muted-foreground)] py-0.5">
-                <span className="inline-flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--primary)] animate-pulse" />
-                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--primary)]/70 animate-pulse [animation-delay:150ms]" />
-                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--primary)]/45 animate-pulse [animation-delay:300ms]" />
-                </span>
-                <span>{streamingStatus || "Hermes is working…"}</span>
-              </div>
-            )}
-            {streamingText && (
-              <div>
-                <MarkdownContent content={streamingText} />
-                <span className="stream-caret" aria-hidden="true" />
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+        )}
       </div>
 
       {showScrollBtn && (
         <button
           onClick={jumpToBottom}
-          className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-full border border-[var(--border)] bg-[var(--card)]/95 hover:border-[var(--primary)]/50 text-xs font-mono text-[var(--foreground)] shadow-lg backdrop-blur-sm transition-colors flex items-center gap-1.5 z-10"
+          className="absolute bottom-3 left-1/2 -translate-x-1/2 px-2.5 py-1 border border-[#1f1f1f] bg-[#050505] hover:border-amber-500/50 text-[11px] text-[#e5e5e5] transition-colors z-10"
         >
-          <span>Jump to latest</span>
-          <span className="text-[var(--primary)]">↓</span>
+          ↓ latest
         </button>
       )}
     </div>

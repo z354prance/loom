@@ -3,19 +3,19 @@
 @tailwind utilities;
 
 :root {
-  --background: #09090b;
-  --sidebar: #0c0c0f;
-  --content: #09090b;
-  --card: #121216;
-  --border: #23232c;
-  --card-border: #1e1e26;
-  --foreground: #f2f0ea;
-  --muted-foreground: #8f8c86;
-  --placeholder: #5c5955;
+  --background: #000000;
+  --sidebar: #050505;
+  --content: #000000;
+  --card: #080808;
+  --border: #1f1f1f;
+  --card-border: #1a1a1a;
+  --foreground: #e5e5e5;
+  --muted-foreground: #737373;
+  --placeholder: #525252;
   --primary: #f59e0b;
-  --primary-foreground: #0b0a08;
-  --secondary: #1a1a21;
-  --secondary-foreground: #e8e5dd;
+  --primary-foreground: #050505;
+  --secondary: #121212;
+  --secondary-foreground: #e5e5e5;
   --success: #34d399;
   --warning: #fbbf24;
   --error: #f87171;
@@ -31,29 +31,25 @@ html, body, #root {
   padding: 0;
   background-color: var(--background);
   color: var(--foreground);
+  font-family: "JetBrains Mono", "SF Mono", "Cascadia Mono", "Menlo", ui-monospace, monospace;
 }
 
 ::-webkit-scrollbar { width: 5px; height: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(139, 147, 167, 0.22); border-radius: 9999px; }
-::-webkit-scrollbar-thumb:hover { background: rgba(139, 147, 167, 0.4); }
+::-webkit-scrollbar-thumb { background: rgba(115, 115, 115, 0.28); border-radius: 2px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(245, 158, 11, 0.45); }
 
 .ambient-glow {
-  background-image: radial-gradient(ellipse 60% 28% at 50% -6%, rgba(245, 158, 11, 0.08), transparent 70%);
+  background-image: none;
 }
 
 .bevel-panel {
-  box-shadow:
-    inset 0 1px 0 rgba(242, 240, 234, 0.045),
-    0 10px 28px -18px rgba(0, 0, 0, 0.72);
+  box-shadow: none;
 }
 
 .composer-focus:focus-within {
-  border-color: rgba(245, 158, 11, 0.65);
-  box-shadow:
-    inset 0 1px 0 rgba(242, 240, 234, 0.06),
-    0 0 0 1px rgba(245, 158, 11, 0.35),
-    0 12px 32px -16px rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.55);
+  box-shadow: none;
 }
 
 .user-entry {

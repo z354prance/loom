@@ -66,6 +66,23 @@ export const api = {
     req<Project>("/api/projects", { method: "POST", body: JSON.stringify({ name, repo_url }) }),
   deleteProject: (projectId: string) =>
     req<{ ok: boolean }>(`/api/projects/${projectId}`, { method: "DELETE" }),
+  updateProjectMemory: (projectId: string, shared_memory: string) =>
+    req<{ ok: boolean; id: string; shared_memory: string }>(
+      `/api/projects/${projectId}/memory`,
+      { method: "PUT", body: JSON.stringify({ shared_memory }) }
+    ),
+  compactTask: (taskId: string, save_to_project = false) =>
+    req<{
+      ok: boolean;
+      summary: string;
+      before_tokens: number;
+      after_tokens: number;
+      task: Task;
+      project_memory?: string;
+    }>(`/api/tasks/${taskId}/compact`, {
+      method: "POST",
+      body: JSON.stringify({ save_to_project })
+    }),
 
   listTasks: () => req<Task[]>("/api/tasks"),
   createTask: (title = "New Task", project_id: string | null = null) =>

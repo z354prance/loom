@@ -1,15 +1,42 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { Attachment, Snippet } from "../types";
+import type { Attachment, Snippet, SystemStatus, Task } from "../types";
 
 interface Props {
   sending: boolean;
+  compacting: boolean;
+  status: SystemStatus | null;
+  activeTask: Task | null;
+  contextTokens: number;
   onSend: (prompt: string, attachments: Attachment[]) => void;
   onStop: () => void;
+  onCompact: () => void;
+  onOpenAnalytics: () => void;
+  onOpenCmd: () => void;
   onUpload: (file: File) => Promise<Attachment | null>;
 }
 
-export function Composer({ sending, onSend, onStop, onUpload }: Props) {
+const BUILTIN_COMMANDS: Snippet[] = [
+  { command: "compact", label: "Compact context & reset token history", prompt: "" }
+];
+
+function formatTok(n: number): string {
+  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  return String(n);
+}
+
+export function Composer({
+  sending,
+  compacting,
+  status,
+  contextTokens,
+  onSend,
+  onStop,
+  onCompact,
+  onOpenAnalytics,
+  onOpenCmd,
+  onUpload
+}: Props) {
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -30,9 +57,10 @@ export function Composer({ sending, onSend, onStop, onUpload }: Props) {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
   }, [text]);
 
+  const allCommands = [...BUILTIN_COMMANDS, ...snippets];
   const slashQuery =
     text.startsWith("/") && !text.includes("\n") && !text.includes(" ")
       ? text.slice(1).toLowerCase()
@@ -40,7 +68,7 @@ export function Composer({ sending, onSend, onStop, onUpload }: Props) {
 
   const matchingSnippets =
     slashQuery !== null && !snippetDismissed
-      ? snippets.filter(
+      ? allCommands.filter(
           (s) =>
             s.command.toLowerCase().startsWith(slashQuery) ||
             s.label.toLowerCase().includes(slashQuery)
@@ -53,6 +81,12 @@ export function Composer({ sending, onSend, onStop, onUpload }: Props) {
   }, [slashQuery]);
 
   function applySnippet(s: Snippet) {
+    if (s.command === "compact") {
+      setText("");
+      setSnippetDismissed(false);
+      onCompact();
+      return;
+    }
     setText(`${s.prompt} `);
     setSelectedIdx(0);
     setSnippetDismissed(false);
@@ -109,7 +143,12 @@ export function Composer({ sending, onSend, onStop, onUpload }: Props) {
 
   function submit() {
     const clean = text.trim();
-    if ((!clean && attachments.length === 0) || sending || uploading) return;
+    if (clean === "/compact") {
+      setText("");
+      onCompact();
+      return;
+    }
+    if ((!clean && attachments.length === 0) || sending || compacting || uploading) return;
     const promptToSend = clean || "Analyze the attached file(s).";
     const attached = [...attachments];
     setText("");
@@ -118,79 +157,90 @@ export function Composer({ sending, onSend, onStop, onUpload }: Props) {
     onSend(promptToSend, attached);
   }
 
+  const remaining = status?.credits.remaining_usd;
+  const balStr = remaining !== null && remaining !== undefined ? `$${remaining.toFixed(2)}` : "--";
+  const todayStr = status ? `-$${status.today_spend_usd.toFixed(2)}` : "$0.00";
+  const mainModel = status?.hermes.default_model?.split("/").pop() || "hermes";
+  const localOnline = status?.m4_mini.online ?? false;
+  const localLatency = status?.m4_mini.latency_ms ?? 0;
+
+  const tokColor =
+    contextTokens > 32000
+      ? "text-[#f87171]"
+      : contextTokens > 16000
+        ? "text-amber-400"
+        : "text-[#34d399]";
+
+  const canCompact = contextTokens > 400 && !sending && !compacting;
+
   return (
-    <div className="shrink-0 px-4 sm:px-6 pb-4 pt-1">
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragging(false);
-          if (e.dataTransfer.files?.length) {
-            handleFiles(e.dataTransfer.files);
-          }
-        }}
-        className={`max-w-3xl mx-auto rounded-2xl border bg-[var(--card)] px-3.5 pt-3 pb-2.5 space-y-2 bevel-panel composer-focus transition-all relative ${
-          dragging ? "border-[var(--primary)] ring-1 ring-[var(--primary)]" : "border-[var(--border)]"
-        }`}
-      >
-        {matchingSnippets.length > 0 && (
-          <div className="absolute bottom-full left-0 right-0 mb-2 rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-xl p-1.5 space-y-0.5 z-20 max-h-52 overflow-y-auto">
-            {matchingSnippets.map((s, idx) => {
-              const active = idx === selectedIdx;
-              return (
-                <button
-                  key={s.command}
-                  type="button"
-                  onMouseEnter={() => setSelectedIdx(idx)}
-                  onClick={() => applySnippet(s)}
-                  className={`w-full px-2.5 py-1.5 rounded-lg text-left flex items-center justify-between gap-3 text-xs transition-colors ${
-                    active ? "bg-[var(--primary)]/14 text-[var(--foreground)]" : "hover:bg-[var(--secondary)]"
-                  }`}
-                >
-                  <span className="font-mono text-[var(--primary)] font-semibold shrink-0">/{s.command}</span>
-                  <span className="text-[var(--muted-foreground)] truncate flex-1">{s.label}</span>
-                  {active && (
-                    <span className="font-mono text-[10px] text-[var(--muted-foreground)] shrink-0">↵</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {(attachments.length > 0 || uploading) && (
-          <div className="flex flex-wrap items-center gap-2 pb-0.5">
-            {attachments.map((att, idx) => (
-              <div
-                key={`${att.filename}-${idx}`}
-                className="flex items-center gap-2 px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs"
+    <div
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        if (e.dataTransfer.files?.length) {
+          handleFiles(e.dataTransfer.files);
+        }
+      }}
+      className={`shrink-0 border-t px-5 sm:px-8 pt-2.5 pb-3 bg-[#000000] relative transition-colors ${
+        dragging ? "border-amber-400 bg-amber-500/[0.04]" : "border-[#1f1f1f]"
+      }`}
+    >
+      {matchingSnippets.length > 0 && (
+        <div className="absolute bottom-full left-5 right-5 sm:left-8 sm:right-8 mb-1 max-w-2xl border border-[#1f1f1f] bg-[#050505] p-1 space-y-0.5 z-20 max-h-52 overflow-y-auto text-xs">
+          {matchingSnippets.map((s, idx) => {
+            const active = idx === selectedIdx;
+            return (
+              <button
+                key={s.command}
+                type="button"
+                onMouseEnter={() => setSelectedIdx(idx)}
+                onClick={() => applySnippet(s)}
+                className={`w-full px-2.5 py-1 text-left flex items-center justify-between gap-3 transition-colors ${
+                  active ? "bg-amber-500/15 text-white" : "text-[#a3a3a3] hover:bg-white/[0.04]"
+                }`}
               >
-                {att.kind === "image" && att.media_url ? (
-                  <img src={att.media_url} alt={att.filename} className="w-6 h-6 rounded object-cover" />
-                ) : (
-                  <span className="px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono text-[10px] text-[var(--muted-foreground)]">
-                    DOC
-                  </span>
-                )}
-                <span className="max-w-[140px] truncate">{att.filename}</span>
-                <button
-                  onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}
-                  className="text-[var(--muted-foreground)] hover:text-[var(--error)]"
-                >
-                  ×
-                </button>
-              </div>
-            ))}
-            {uploading && (
-              <span className="text-xs text-[var(--muted-foreground)] font-mono">Uploading...</span>
-            )}
-          </div>
-        )}
+                <span className="text-amber-400 font-semibold shrink-0">/{s.command}</span>
+                <span className="truncate flex-1">{s.label}</span>
+                {active && <span className="text-[10px] text-[#737373] shrink-0">↵</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
+      {(attachments.length > 0 || uploading) && (
+        <div className="flex flex-wrap items-center gap-2 pb-2 max-w-3xl text-xs">
+          {attachments.map((att, idx) => (
+            <div
+              key={`${att.filename}-${idx}`}
+              className="flex items-center gap-2 px-2 py-0.5 border border-[#1f1f1f] bg-[#080808]"
+            >
+              {att.kind === "image" && att.media_url ? (
+                <img src={att.media_url} alt={att.filename} className="w-5 h-5 object-cover" />
+              ) : (
+                <span className="text-[10px] text-[#737373]">doc</span>
+              )}
+              <span className="max-w-[140px] truncate text-[#d4d4d4]">{att.filename}</span>
+              <button
+                onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                className="text-[#737373] hover:text-[#f87171]"
+              >
+                ×
+              </button>
+            </div>
+          ))}
+          {uploading && <span className="text-[11px] text-[#737373]">uploading…</span>}
+        </div>
+      )}
+
+      <div className="max-w-3xl flex items-start gap-2.5">
+        <span className="font-bold text-amber-400 select-none shrink-0 mt-0.5 text-sm">❯</span>
         <textarea
           ref={textareaRef}
           rows={1}
@@ -239,77 +289,99 @@ export function Composer({ sending, onSend, onStop, onUpload }: Props) {
               submit();
             }
           }}
-          placeholder="Message Hermes..."
-          className="w-full min-h-[28px] max-h-[200px] overflow-y-auto bg-transparent text-sm text-[var(--foreground)] placeholder-[var(--placeholder)] resize-none focus:outline-none leading-relaxed"
+          placeholder="ask hermes anything… (/compact, /review, /vault)"
+          className="flex-1 min-h-[24px] max-h-[180px] overflow-y-auto bg-transparent text-sm text-white placeholder-[#525252] resize-none focus:outline-none leading-relaxed"
         />
 
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1 min-w-0">
-            <input
-              ref={fileRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                if (e.target.files?.length) handleFiles(e.target.files);
-                e.target.value = "";
-              }}
-            />
+        <div className="flex items-center gap-2 shrink-0 text-xs mt-0.5">
+          <input
+            ref={fileRef}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files?.length) handleFiles(e.target.files);
+              e.target.value = "";
+            }}
+          />
+          <button
+            onClick={() => fileRef.current?.click()}
+            title="Attach file, PDF, or image"
+            className="text-[#737373] hover:text-[#e5e5e5] transition-colors"
+          >
+            [+]
+          </button>
+          {hasSpeech && (
             <button
-              onClick={() => fileRef.current?.click()}
-              title="Attach file, PDF, or image"
-              className="p-1.5 rounded-lg hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
+              type="button"
+              onClick={toggleVoice}
+              title={recording ? "Stop voice dictation" : "Voice input"}
+              className={recording ? "text-[#f87171] animate-pulse" : "text-[#737373] hover:text-[#e5e5e5]"}
             >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
-              </svg>
+              [mic]
             </button>
-            {hasSpeech && (
-              <button
-                type="button"
-                onClick={toggleVoice}
-                title={recording ? "Stop voice dictation" : "Voice input"}
-                className={`p-1.5 rounded-lg transition-colors ${
-                  recording
-                    ? "bg-[var(--error)]/20 text-[var(--error)] animate-pulse"
-                    : "hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                }`}
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8" />
-                </svg>
-              </button>
-            )}
-            {!text && attachments.length === 0 && (
-              <span className="ml-1 font-mono text-[11px] text-[var(--muted-foreground)]/60 truncate hidden sm:inline">
-                / snippets
-              </span>
-            )}
-          </div>
+          )}
+          {sending ? (
+            <button
+              onClick={onStop}
+              title="Stop generating"
+              className="text-[#f87171] hover:underline"
+            >
+              [stop]
+            </button>
+          ) : (
+            <button
+              onClick={submit}
+              disabled={uploading || compacting || (!text.trim() && attachments.length === 0)}
+              title="Send (Enter)"
+              className="text-amber-400 hover:text-amber-300 disabled:text-[#404040] transition-colors"
+            >
+              [send]
+            </button>
+          )}
+        </div>
+      </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {sending ? (
-              <button
-                onClick={onStop}
-                title="Stop generating"
-                className="w-7 h-7 rounded-lg bg-[var(--error)]/20 text-[var(--error)] border border-[var(--error)]/40 hover:opacity-90 flex items-center justify-center shrink-0 transition-opacity"
-              >
-                <span className="w-2.5 h-2.5 rounded-sm bg-[var(--error)]" />
-              </button>
-            ) : (
-              <button
-                onClick={submit}
-                disabled={uploading || (!text.trim() && attachments.length === 0)}
-                title="Send (Enter)"
-                className="w-7 h-7 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 disabled:opacity-35 flex items-center justify-center shrink-0 transition-opacity"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14M12 5l7 7-7 7" />
-                </svg>
-              </button>
-            )}
-          </div>
+      {/* Single-line Hermes TUI Bottom Status Bar */}
+      <div className="mt-2 pt-1.5 border-t border-[#141414] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#737373]">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className={compacting ? "text-amber-400" : sending ? "text-amber-300" : "text-[#34d399]"}>
+            ● {compacting ? "compacting" : sending ? "working" : "ready"}
+          </span>
+          <span className="text-[#333333]">│</span>
+          <span className="text-[#a3a3a3]">{mainModel}</span>
+          <span className="text-[#333333]">│</span>
+          <span className={`tabular-nums ${tokColor}`}>~{formatTok(contextTokens)} tok</span>
+          <button
+            onClick={onCompact}
+            disabled={!canCompact}
+            title="Summarize this conversation into a fresh, low-token session"
+            className="text-amber-400 hover:text-amber-300 disabled:text-[#404040] transition-colors"
+          >
+            [compact]
+          </button>
+          <span className="text-[#333333] hidden sm:inline">│</span>
+          <span className="hidden sm:inline">
+            omlx {localOnline ? `${localLatency}ms` : "off"}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={onOpenAnalytics}
+            title="Open Spend & Cache Savings"
+            className="hover:text-[#e5e5e5] transition-colors tabular-nums"
+          >
+            credits <span className="text-amber-400">{balStr}</span>{" "}
+            <span className="hidden sm:inline text-[#666666]">({todayStr} today)</span>
+          </button>
+          <span className="text-[#333333] hidden sm:inline">│</span>
+          <button
+            onClick={onOpenCmd}
+            className="hidden sm:inline hover:text-[#e5e5e5] transition-colors"
+          >
+            ⌘K
+          </button>
         </div>
       </div>
     </div>

@@ -5,6 +5,7 @@ import { CanvasPane } from "./components/CanvasPane";
 import { ChatStream } from "./components/ChatStream";
 import { CommandPalette, type CommandItem } from "./components/CommandPalette";
 import { Composer } from "./components/Composer";
+import { ProjectMemoryModal } from "./components/ProjectMemoryModal";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { TopHud } from "./components/TopHud";
@@ -43,6 +44,8 @@ export default function App() {
   const [softCap, setSoftCap] = useState<number>(0.5);
   const [dismissedCaps, setDismissedCaps] = useState<Record<string, boolean>>({});
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [compacting, setCompacting] = useState(false);
+  const [memoryProject, setMemoryProject] = useState<Project | null>(null);
   const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
 
   const showToast = useCallback((text: string) => {
@@ -112,6 +115,7 @@ export default function App() {
       } else if (e.key === "Escape") {
         setCmdOpen(false);
         setSettingsOpen(false);
+        setMemoryProject(null);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -142,6 +146,46 @@ export default function App() {
   }
 
   const activeTask = tasks.find((t) => t.id === activeTaskId) || null;
+  const activeProject = activeTask?.project_id
+    ? projects.find((p) => p.id === activeTask.project_id) || null
+    : null;
+
+  // Estimate active context tokens since the last compaction divider
+  let lastCompactIdx = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].model_used === "compacted") {
+      lastCompactIdx = i;
+      break;
+    }
+  }
+  const activeWindowMsgs = lastCompactIdx >= 0 ? messages.slice(lastCompactIdx + 1) : messages;
+  const summaryChars = activeTask?.compacted_summary?.length || 0;
+  const contextTokens = Math.round(
+    (activeWindowMsgs.reduce((acc, m) => acc + (m.content?.length || 0), 0) + summaryChars) / 4
+  );
+
+  async function handleCompact(saveToProject = false) {
+    if (!activeTaskId || sending || compacting) return;
+    setCompacting(true);
+    try {
+      const res = await api.compactTask(activeTaskId, saveToProject);
+      await loadTaskDetail(activeTaskId);
+      if (res.project_memory !== undefined && activeTask?.project_id) {
+        setProjects((prev) =>
+          prev.map((p) =>
+            p.id === activeTask.project_id
+              ? { ...p, shared_memory: res.project_memory }
+              : p
+          )
+        );
+      }
+      showToast(`Compacted ~${res.before_tokens} → ~${res.after_tokens} tok`);
+    } catch (err: any) {
+      showToast(err?.message || "Compact failed");
+    } finally {
+      setCompacting(false);
+    }
+  }
 
   async function handleNewTask(projectId: string | null = null) {
     const created = await api.createTask("New Task", projectId);
@@ -365,6 +409,21 @@ export default function App() {
 
   const commands: CommandItem[] = [
     { label: "New Task", hint: "Task", run: () => handleNewTask(null) },
+    { label: "Compact Current Session (/compact)", hint: "Tokens", run: () => handleCompact(false) },
+    ...(activeProject
+      ? [
+          {
+            label: `Compact & Save to ${activeProject.name} Memory`,
+            hint: "Memory",
+            run: () => handleCompact(true)
+          },
+          {
+            label: `Edit ${activeProject.name} Shared Memory`,
+            hint: "Memory",
+            run: () => setMemoryProject(activeProject)
+          }
+        ]
+      : []),
     { label: "Toggle Live Preview Pane", hint: "Preview", run: () => setCanvasOpen((v) => !v) },
     { label: "Export Chat to Markdown (.md)", hint: "Export", run: exportMarkdown },
     { label: "Open Spend & Cache Savings", hint: "Analytics", run: () => { setSettingsTab("analytics"); setSettingsOpen(true); } },
@@ -374,15 +433,15 @@ export default function App() {
   return (
     <div className="h-full flex flex-col overflow-hidden ambient-glow">
       <TopHud
-        status={status}
         activeTask={activeTask}
+        activeProject={activeProject}
         canvasOpen={canvasOpen}
         canExport={messages.length > 0}
         onToggleSidebar={() => setSidebarOpen((v) => !v)}
         onToggleCanvas={() => setCanvasOpen((v) => !v)}
         onOpenPreview={() => setCanvasOpen(true)}
+        onOpenProjectMemory={(p) => setMemoryProject(p)}
         onExport={exportMarkdown}
-        onOpenAnalytics={() => { setSettingsTab("analytics"); setSettingsOpen(true); }}
         onOpenSettings={() => { setSettingsTab("general"); setSettingsOpen(true); }}
         onOpenCmd={() => setCmdOpen(true)}
       />
@@ -393,6 +452,7 @@ export default function App() {
           tasks={tasks}
           projects={projects}
           activeTaskId={activeTaskId}
+          status={status}
           hindsightUrl={hindsightUrl}
           obsidianUrl={obsidianUrl}
           onSelectTask={(id) => {
@@ -425,6 +485,7 @@ export default function App() {
             setProjects((prev) => prev.filter((p) => p.id !== id));
             showToast("Project deleted");
           }}
+          onOpenProjectMemory={(p) => setMemoryProject(p)}
         />
 
         <main className="flex-1 flex flex-col min-w-0 relative">
@@ -436,6 +497,8 @@ export default function App() {
             streamingTools={streamingTools}
             streamingModel={streamingModel}
             streamingStatus={streamingStatus}
+            status={status}
+            activeProject={activeProject}
             onStarterPrompt={handleSend}
             onCopy={(txt) => {
               navigator.clipboard?.writeText(txt);
@@ -461,8 +524,15 @@ export default function App() {
 
           <Composer
             sending={sending}
+            compacting={compacting}
+            status={status}
+            activeTask={activeTask}
+            contextTokens={contextTokens}
             onSend={handleSend}
             onStop={() => abortRef.current?.abort()}
+            onCompact={() => handleCompact(false)}
+            onOpenAnalytics={() => { setSettingsTab("analytics"); setSettingsOpen(true); }}
+            onOpenCmd={() => setCmdOpen(true)}
             onUpload={async (file) => {
               if (!activeTaskId) return null;
               const res = await api.uploadFile(activeTaskId, file);
@@ -513,6 +583,20 @@ export default function App() {
           loadTaskDetail(id);
         }}
         onClose={() => setCmdOpen(false)}
+      />
+
+      <ProjectMemoryModal
+        project={memoryProject}
+        onSave={async (projectId, sharedMemory) => {
+          await api.updateProjectMemory(projectId, sharedMemory);
+          setProjects((prev) =>
+            prev.map((p) =>
+              p.id === projectId ? { ...p, shared_memory: sharedMemory } : p
+            )
+          );
+          showToast("Project memory saved");
+        }}
+        onClose={() => setMemoryProject(null)}
       />
 
       <div className="fixed bottom-4 right-4 z-50 space-y-2 pointer-events-none">

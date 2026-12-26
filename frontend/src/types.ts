@@ -16,6 +16,7 @@ export interface Project {
   repo_url: string;
   workspace_path: string;
   branch: string;
+  shared_memory?: string;
 }
 
 export interface Task {
@@ -25,6 +26,8 @@ export interface Task {
   workspace_path: string;
   total_cost_usd: number;
   route_label: string;
+  compacted_summary?: string;
+  compacted_up_to_idx?: number;
   canvas_json: string;
   preview_url?: string;
   archived?: number;

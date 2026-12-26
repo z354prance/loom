@@ -26,6 +26,14 @@ class CreateProjectPayload(BaseModel):
     repo_url: str = ""
 
 
+class ProjectMemoryPayload(BaseModel):
+    shared_memory: str
+
+
+class CompactPayload(BaseModel):
+    save_to_project: bool = False
+
+
 class CreateTaskPayload(BaseModel):
     title: str = "New Task"
     project_id: str | None = None
@@ -117,6 +125,43 @@ def delete_project(project_id: str, user: dict = Depends(auth.get_current_user))
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Project not found")
     return {"ok": True}
+
+
+@router.put("/projects/{project_id}/memory")
+def update_project_memory(
+    project_id: str,
+    payload: ProjectMemoryPayload,
+    user: dict = Depends(auth.get_current_user),
+):
+    with get_db() as conn:
+        cur = conn.execute(
+            "UPDATE projects SET shared_memory = ? WHERE id = ? AND user_id = ?",
+            (payload.shared_memory, project_id, user["id"]),
+        )
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Project not found")
+    return {"ok": True, "id": project_id, "shared_memory": payload.shared_memory}
+
+
+@router.post("/tasks/{task_id}/compact")
+async def compact_task(
+    task_id: str,
+    payload: CompactPayload,
+    user: dict = Depends(auth.get_current_user),
+):
+    with get_db() as conn:
+        task = conn.execute(
+            "SELECT * FROM tasks WHERE id = ? AND user_id = ?",
+            (task_id, user["id"]),
+        ).fetchone()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    try:
+        return await agent.compact_task_context(
+            user, dict(task), save_to_project=payload.save_to_project
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
 
 
 @router.get("/tasks")

@@ -75,6 +75,33 @@ def _prepare_attachments(
     return enriched_text, multimodal, display_suffix
 
 
+def _load_project_context(project_id: str | None) -> tuple[str, str]:
+    """Return (project_name, shared_memory) for a task's project."""
+    if not project_id:
+        return ("", "")
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT name, shared_memory FROM projects WHERE id = ?",
+            (project_id,),
+        ).fetchone()
+    if not row:
+        return ("", "")
+    return (str(row["name"] or "").strip(), str(row["shared_memory"] or "").strip())
+
+
+def _build_session_prefix(task: dict[str, Any]) -> str:
+    """Build a lean context prefix injected once at the start of a fresh/compacted session."""
+    blocks: list[str] = []
+    proj_name, shared_mem = _load_project_context(task.get("project_id"))
+    if shared_mem:
+        label = f"Project Memory: {proj_name}" if proj_name else "Project Memory"
+        blocks.append(f"[{label}]\n{shared_mem}\n[/Project Memory]")
+    compacted = str(task.get("compacted_summary") or "").strip()
+    if compacted:
+        blocks.append(f"[Compacted Session Context]\n{compacted}\n[/Compacted Session Context]")
+    return "\n\n".join(blocks)
+
+
 def _build_hermes_messages(
     task_id: str,
     enriched_prompt: str,
@@ -232,12 +259,26 @@ async def run_turn_stream(
         ws_path, user_prompt, attachments
     )
 
-    fallback_messages = _build_hermes_messages(task_id, enriched_prompt, multimodal_content)
     prev_response_id = str(task.get("hermes_response_id") or "").strip()
+    effective_prompt = enriched_prompt
+    effective_multimodal = multimodal_content
+    if not prev_response_id:
+        prefix = _build_session_prefix(task)
+        if prefix:
+            effective_prompt = f"{prefix}\n\n{enriched_prompt}"
+            if multimodal_content:
+                effective_multimodal = [
+                    {**blk, "text": f"{prefix}\n\n{blk.get('text', '')}"}
+                    if blk.get("type") == "text"
+                    else blk
+                    for blk in multimodal_content
+                ]
 
-    if multimodal_content:
+    fallback_messages = _build_hermes_messages(task_id, effective_prompt, effective_multimodal)
+
+    if effective_multimodal:
         parts: list[dict[str, Any]] = []
-        for blk in multimodal_content:
+        for blk in effective_multimodal:
             if blk.get("type") == "text":
                 parts.append({"type": "input_text", "text": str(blk.get("text") or "")})
             elif blk.get("type") == "image_url":
@@ -246,7 +287,7 @@ async def run_turn_stream(
                     parts.append({"type": "input_image", "image_url": url_val})
         input_content: Any = [{"role": "user", "content": parts}]
     else:
-        input_content = enriched_prompt
+        input_content = effective_prompt
 
     user_msg_id = str(uuid.uuid4())
     with get_db() as conn:
@@ -413,3 +454,139 @@ async def run_turn(
         "route": last_done.get("route", "Hermes"),
         "cost_usd": last_done.get("cost_usd", 0.0),
     }
+
+
+async def compact_task_context(
+    user: dict[str, Any],
+    task: dict[str, Any],
+    save_to_project: bool = False,
+) -> dict[str, Any]:
+    """Summarize the conversation into a lean handoff brief and reset hermes_response_id."""
+    task_id = task["id"]
+    with get_db() as conn:
+        all_rows = conn.execute(
+            """
+            SELECT role, content, model_used
+            FROM messages
+            WHERE task_id = ? AND undone = 0 AND role IN ('user', 'assistant')
+            ORDER BY created_at ASC
+            """,
+            (task_id,),
+        ).fetchall()
+
+    start_idx = int(task.get("compacted_up_to_idx") or 0)
+    slice_rows = [r for r in all_rows[start_idx:] if r["model_used"] != "compacted"]
+    if not slice_rows:
+        slice_rows = [r for r in all_rows if r["model_used"] != "compacted"]
+
+    prev_summary = str(task.get("compacted_summary") or "").strip()
+    before_tokens = (
+        sum(len(str(r["content"] or "")) for r in slice_rows) // 4
+        + len(prev_summary) // 4
+    )
+
+    if not slice_rows:
+        return {
+            "ok": True,
+            "summary": prev_summary,
+            "before_tokens": before_tokens,
+            "after_tokens": len(prev_summary) // 4,
+            "task": task,
+        }
+
+    transcript_lines: list[str] = []
+    if prev_summary:
+        transcript_lines.append(f"[Previous Compacted Context]\n{prev_summary}\n")
+    for r in slice_rows:
+        role_label = "USER" if r["role"] == "user" else "ASSISTANT"
+        text = str(r["content"] or "").strip()
+        if len(text) > 4000:
+            text = text[:4000] + "\n...[truncated]"
+        transcript_lines.append(f"{role_label}: {text}")
+
+    compact_prompt = (
+        "Compress the following conversation into a crisp, high-signal handoff summary "
+        "so a fresh session can continue seamlessly with minimal tokens. "
+        "Use short bullets under these exact headings: "
+        "**Decisions**, **Key Facts & Configs**, **Files / Paths**, **Open Next Steps**. "
+        "Stay under 280 words. Do not call any tools.\n\n"
+        + "\n\n".join(transcript_lines)
+    )
+
+    parts: list[str] = []
+    done_ev: dict[str, Any] | None = None
+    async for ev in hermes.responses_stream(
+        input_content=compact_prompt,
+        fallback_messages=[{"role": "user", "content": compact_prompt}],
+        model="",
+        previous_response_id="",
+        session_id=f"compact-{task_id[:8]}",
+    ):
+        if ev.get("type") == "delta":
+            parts.append(str(ev.get("content") or ""))
+        elif ev.get("type") == "done":
+            done_ev = ev
+
+    summary = ((done_ev.get("content") if done_ev else "") or "".join(parts)).strip()
+    if not summary:
+        raise RuntimeError("Hermes returned an empty compaction summary")
+
+    after_tokens = max(1, len(summary) // 4)
+    now = datetime.now(timezone.utc).isoformat()
+    date_label = now[:10]
+    divider_id = str(uuid.uuid4())
+    tool_logs = [
+        {
+            "name": "compact",
+            "summary": f"~{before_tokens} → ~{after_tokens} tok",
+            "raw": "",
+        }
+    ]
+    updated_project_memory: str | None = None
+
+    with get_db() as conn:
+        conn.execute(
+            """
+            UPDATE tasks
+            SET compacted_summary = ?, compacted_up_to_idx = ?, hermes_response_id = '',
+                route_label = 'Hermes · Compacted', updated_at = ?
+            WHERE id = ?
+            """,
+            (summary, len(all_rows) + 1, now, task_id),
+        )
+        conn.execute(
+            """
+            INSERT INTO messages (
+                id, task_id, role, content, model_used, cost_usd, cached_pct,
+                tool_logs_json, created_at
+            ) VALUES (?, ?, 'assistant', ?, 'compacted', 0.0, 0, ?, ?)
+            """,
+            (divider_id, task_id, summary, json.dumps(tool_logs), now),
+        )
+        if save_to_project and task.get("project_id"):
+            prow = conn.execute(
+                "SELECT shared_memory FROM projects WHERE id = ? AND user_id = ?",
+                (task["project_id"], user["id"]),
+            ).fetchone()
+            if prow is not None:
+                existing = str(prow["shared_memory"] or "").strip()
+                section = f"### Compacted from {task.get('title') or 'session'} ({date_label})\n{summary}"
+                updated_project_memory = f"{existing}\n\n{section}" if existing else section
+                conn.execute(
+                    "UPDATE projects SET shared_memory = ? WHERE id = ? AND user_id = ?",
+                    (updated_project_memory, task["project_id"], user["id"]),
+                )
+        updated_task = dict(
+            conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        )
+
+    result: dict[str, Any] = {
+        "ok": True,
+        "summary": summary,
+        "before_tokens": before_tokens,
+        "after_tokens": after_tokens,
+        "task": updated_task,
+    }
+    if updated_project_memory is not None:
+        result["project_memory"] = updated_project_memory
+    return result
