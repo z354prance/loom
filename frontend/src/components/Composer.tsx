@@ -298,7 +298,7 @@ export function Composer({
               submit();
             }
           }}
-          placeholder="ask hermes anything… (/compact, /review, /vault)"
+          placeholder="ask hermes anything…"
           className="flex-1 min-h-[24px] max-h-[180px] overflow-y-auto bg-transparent text-[16px] sm:text-sm text-white placeholder-[#525252] resize-none focus:outline-none leading-relaxed"
         />
 

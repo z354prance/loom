@@ -630,8 +630,9 @@ async def _maybe_auto_compact(
             int(task.get("compacted_up_to_idx") or 0),
             str(task.get("compacted_summary") or ""),
         )
-        active_tokens = max(int(last_prompt_tokens or 0), est_tokens)
-        if active_tokens < threshold:
+        # Only count conversation growth — Hermes's own system prompt + tool definitions
+        # add ~8-12k fixed tokens on every call and would otherwise trigger compaction on turn 1.
+        if est_tokens < threshold:
             return
         await compact_task_context(
             user=user,
