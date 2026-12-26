@@ -25,34 +25,77 @@ interface Props {
   title?: string;
 }
 
-const SPRITE_URLS = {
-  idle1: "/sprites/fg-idle-1.png",
-  idle2: "/sprites/fg-idle-2.png",
-  blink: "/sprites/fg-idle-blink.png",
-  talk1: "/sprites/fg-talk-1.png",
-  talk2: "/sprites/fg-talk-2.png",
-  thinking: "/sprites/fg-thinking.png",
-  obsidian1: "/sprites/fg-obsidian-1.png",
-  obsidian2: "/sprites/fg-obsidian-2.png",
-  hindsight1: "/sprites/fg-hindsight-1.png",
-  hindsight2: "/sprites/fg-hindsight-2.png",
-  happy: "/sprites/fg-happy.png",
-  oops: "/sprites/fg-oops.png",
+const FRAME_SIZE = 256;
+
+const STRIP_URLS = {
+  idle: "/sprites/fg-strip-idle.png",
+  talk: "/sprites/fg-strip-talk.png",
+  obsidian: "/sprites/fg-strip-obsidian.png",
+  hindsight: "/sprites/fg-strip-hindsight.png",
 } as const;
 
-type SpriteKey = keyof typeof SPRITE_URLS;
+const STILL_URLS = {
+  thinking: "/sprites/fg-thinking.png",
+  happy: "/sprites/fg-happy.png",
+  oops: "/sprites/fg-oops.png",
+  blink: "/sprites/fg-idle-blink.png",
+} as const;
+
+type StripKey = keyof typeof STRIP_URLS;
+type StillKey = keyof typeof STILL_URLS;
+type AnimKey = StripKey | StillKey | "sync";
 
 const URGENT_MOODS = new Set<MascotMood>(["happy", "celebrate", "oops", "surprised"]);
 const MIN_MOOD_DWELL_MS = 900;
 
-let spritesPreloaded = false;
-function preloadSprites() {
-  if (spritesPreloaded || typeof window === "undefined") return;
-  spritesPreloaded = true;
-  Object.values(SPRITE_URLS).forEach((src) => {
-    const img = new Image();
-    img.src = src;
-  });
+const stripCache: Partial<Record<StripKey, HTMLImageElement>> = {};
+const stillCache: Partial<Record<StillKey, HTMLImageElement>> = {};
+let cacheReady = false;
+
+function preloadAll(onLoad: () => void) {
+  if (typeof window === "undefined") return;
+  if (!cacheReady) {
+    cacheReady = true;
+    (Object.keys(STRIP_URLS) as StripKey[]).forEach((k) => {
+      const img = new Image();
+      img.onload = onLoad;
+      img.src = STRIP_URLS[k];
+      stripCache[k] = img;
+    });
+    (Object.keys(STILL_URLS) as StillKey[]).forEach((k) => {
+      const img = new Image();
+      img.onload = onLoad;
+      img.src = STILL_URLS[k];
+      stillCache[k] = img;
+    });
+  }
+}
+
+function moodToAnim(mood: MascotMood): AnimKey {
+  switch (mood) {
+    case "happy":
+    case "celebrate":
+      return "happy";
+    case "oops":
+      return "oops";
+    case "thinking":
+    case "curious":
+    case "working":
+      return "thinking";
+    case "sleepy":
+      return "blink";
+    case "streaming":
+    case "surprised":
+      return "talk";
+    case "cast-obsidian":
+      return "obsidian";
+    case "cast-hindsight":
+      return "hindsight";
+    case "cast-sync":
+      return "sync";
+    default:
+      return "idle";
+  }
 }
 
 export function HermesMascot({
@@ -73,23 +116,32 @@ export function HermesMascot({
   const [hovered, setHovered] = useState(false);
   const [poked, setPoked] = useState(false);
   const [settledMood, setSettledMood] = useState<MascotMood>(mood);
-  const [frameTick, setFrameTick] = useState(0);
-  const [blinking, setBlinking] = useState(false);
+
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const pokeTimerRef = useRef<number | null>(null);
   const dwellTimerRef = useRef<number | null>(null);
   const lastMoodChangeRef = useRef<number>(Date.now());
-  const frameTickRef = useRef<number>(0);
+
+  // Strip player state stored in refs for silky rAF-driven playback
+  const targetAnimRef = useRef<AnimKey>(moodToAnim(mood));
+  const curStripRef = useRef<StripKey>("idle");
+  const curFrameRef = useRef<number>(0);
+  const phaseRef = useRef<"loop" | "enter" | "exit">("loop");
+  const exitToRef = useRef<AnimKey | null>(null);
+  const syncToggleRef = useRef<number>(0);
+  const dirtyRef = useRef<boolean>(true);
 
   useEffect(() => {
-    preloadSprites();
+    preloadAll(() => {
+      dirtyRef.current = true;
+    });
     return () => {
       if (pokeTimerRef.current !== null) window.clearTimeout(pokeTimerRef.current);
       if (dwellTimerRef.current !== null) window.clearTimeout(dwellTimerRef.current);
     };
   }, []);
 
-  // Mood hysteresis: user-triggered reactions happen immediately,
-  // while streaming/tool phase shifts respect a minimum 900ms dwell time
+  // Mood hysteresis: immediate user reactions, 900ms dwell for streaming/tool phase shifts
   useEffect(() => {
     if (dwellTimerRef.current !== null) {
       window.clearTimeout(dwellTimerRef.current);
@@ -111,105 +163,163 @@ export function HermesMascot({
     }
   }, [mood, settledMood]);
 
-  // Hover only adds a subtle warm glow; clicking/poking triggers `happy`
   const effectiveMood: MascotMood =
     poked && settledMood === "idle" ? "happy" : settledMood;
 
-  // Phase-locked, calm frame-by-frame timers (no cross-pose strobing)
+  // Transition cleanly between sequential strips (enter 0->1, loop 2->5, exit 1->0)
   useEffect(() => {
-    setFrameTick(0);
-    frameTickRef.current = 0;
+    const nextAnim = moodToAnim(effectiveMood);
+    const prevAnim = targetAnimRef.current;
+    if (nextAnim === prevAnim) return;
+    targetAnimRef.current = nextAnim;
+    dirtyRef.current = true;
 
-    let intervalMs: number | null = null;
-    if (effectiveMood === "streaming") {
-      intervalMs = 420;
-    } else if (
-      effectiveMood === "cast-obsidian" ||
-      effectiveMood === "cast-hindsight"
-    ) {
-      intervalMs = 600;
-    } else if (effectiveMood === "cast-sync") {
-      intervalMs = 1400;
-    } else if (effectiveMood === "idle" || effectiveMood === "listening") {
-      // Exact half-period of the 3.6s vertical hover animation
-      intervalMs = 1800;
+    const isCast = (a: AnimKey) => a === "obsidian" || a === "hindsight";
+
+    if (isCast(nextAnim)) {
+      curStripRef.current = nextAnim as StripKey;
+      curFrameRef.current = 0;
+      phaseRef.current = "enter";
+      exitToRef.current = null;
+    } else if (isCast(prevAnim) && nextAnim === "idle") {
+      // Gracefully lower the wand (frame 1 -> 0) before returning to idle
+      curStripRef.current = prevAnim as StripKey;
+      curFrameRef.current = 1;
+      phaseRef.current = "exit";
+      exitToRef.current = "idle";
+    } else if (nextAnim === "sync") {
+      curStripRef.current = "obsidian";
+      curFrameRef.current = 2;
+      phaseRef.current = "loop";
+      syncToggleRef.current = 0;
+      exitToRef.current = null;
+    } else if (nextAnim === "idle" || nextAnim === "talk") {
+      curStripRef.current = nextAnim;
+      curFrameRef.current = 0;
+      phaseRef.current = "loop";
+      exitToRef.current = null;
+    } else {
+      phaseRef.current = "loop";
+      exitToRef.current = null;
     }
-
-    if (intervalMs === null) return;
-    const id = window.setInterval(() => {
-      frameTickRef.current = (frameTickRef.current + 1) % 4;
-      setFrameTick(frameTickRef.current);
-    }, intervalMs);
-    return () => window.clearInterval(id);
   }, [effectiveMood]);
 
-  // Natural periodic eye blink (only while resting on idle1, never clashing with coat motion)
+  // Crisp 8–10 FPS pixel-locked sprite-strip player (ZERO warping!)
   useEffect(() => {
-    if (effectiveMood !== "idle" && effectiveMood !== "listening") {
-      setBlinking(false);
-      return;
-    }
-    let alive = true;
-    let blinkTimeout: number | undefined;
-    let unblinkTimeout: number | undefined;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
 
-    const scheduleBlink = () => {
-      const wait = 4200 + Math.random() * 2300;
-      blinkTimeout = window.setTimeout(() => {
-        if (!alive) return;
-        if (frameTickRef.current % 2 !== 0) {
-          scheduleBlink();
-          return;
+    let rafId = 0;
+    let lastStep = 0;
+
+    const drawCurrent = () => {
+      const anim = targetAnimRef.current;
+      ctx.clearRect(0, 0, FRAME_SIZE, FRAME_SIZE);
+      ctx.imageSmoothingEnabled = false;
+
+      if (
+        phaseRef.current === "exit" ||
+        anim === "idle" ||
+        anim === "talk" ||
+        anim === "obsidian" ||
+        anim === "hindsight" ||
+        anim === "sync"
+      ) {
+        const strip = stripCache[curStripRef.current];
+        if (strip && strip.complete && strip.naturalWidth > 0) {
+          const sx = curFrameRef.current * FRAME_SIZE;
+          ctx.drawImage(
+            strip,
+            sx,
+            0,
+            FRAME_SIZE,
+            FRAME_SIZE,
+            0,
+            0,
+            FRAME_SIZE,
+            FRAME_SIZE
+          );
         }
-        setBlinking(true);
-        unblinkTimeout = window.setTimeout(() => {
-          if (!alive) return;
-          setBlinking(false);
-          scheduleBlink();
-        }, 140);
-      }, wait);
+      } else {
+        const still = stillCache[anim as StillKey];
+        if (still && still.complete && still.naturalWidth > 0) {
+          ctx.drawImage(still, 0, 0, FRAME_SIZE, FRAME_SIZE);
+        }
+      }
     };
 
-    scheduleBlink();
-    return () => {
-      alive = false;
-      if (blinkTimeout !== undefined) window.clearTimeout(blinkTimeout);
-      if (unblinkTimeout !== undefined) window.clearTimeout(unblinkTimeout);
+    const tick = (now: number) => {
+      rafId = window.requestAnimationFrame(tick);
+
+      const anim = targetAnimRef.current;
+      const stepMs =
+        phaseRef.current === "enter" || phaseRef.current === "exit"
+          ? 110 // ~9 FPS arm-raise/lower transitions
+          : anim === "obsidian" || anim === "hindsight" || anim === "sync"
+            ? 125 // 8 FPS swirling magic loops
+            : anim === "talk"
+              ? 155 // ~6.5 FPS lively speaking cycle
+              : anim === "idle"
+                ? 280 // calm ~3.6 FPS floating coat wave
+                : 300;
+
+      if (!dirtyRef.current && now - lastStep < stepMs) return;
+
+      if (now - lastStep >= stepMs) {
+        lastStep = now;
+        if (phaseRef.current === "enter") {
+          if (curFrameRef.current < 2) {
+            curFrameRef.current += 1;
+          }
+          if (curFrameRef.current >= 2) {
+            phaseRef.current = "loop";
+          }
+        } else if (phaseRef.current === "exit") {
+          if (curFrameRef.current > 0) {
+            curFrameRef.current -= 1;
+          } else {
+            phaseRef.current = "loop";
+            const dest = exitToRef.current;
+            exitToRef.current = null;
+            if (dest === "idle" || dest === "talk") {
+              curStripRef.current = dest;
+              curFrameRef.current = 0;
+            }
+          }
+        } else if (anim === "obsidian" || anim === "hindsight") {
+          // Loop cast frames 2 -> 3 -> 4 -> 5
+          curFrameRef.current =
+            curFrameRef.current >= 5 || curFrameRef.current < 2
+              ? 2
+              : curFrameRef.current + 1;
+        } else if (anim === "sync") {
+          if (curFrameRef.current >= 5 || curFrameRef.current < 2) {
+            syncToggleRef.current = 1 - syncToggleRef.current;
+            curStripRef.current = syncToggleRef.current === 0 ? "obsidian" : "hindsight";
+            curFrameRef.current = 2;
+          } else {
+            curFrameRef.current += 1;
+          }
+        } else if (anim === "idle" || anim === "talk") {
+          curFrameRef.current = (curFrameRef.current + 1) % 6;
+        }
+      }
+
+      dirtyRef.current = false;
+      drawCurrent();
     };
-  }, [effectiveMood]);
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, []);
 
   const isCasting =
     effectiveMood === "working" ||
     effectiveMood === "cast-obsidian" ||
     effectiveMood === "cast-hindsight" ||
     effectiveMood === "cast-sync";
-
-  let activeLayer: SpriteKey;
-  if (effectiveMood === "happy" || effectiveMood === "celebrate") {
-    activeLayer = "happy";
-  } else if (effectiveMood === "oops") {
-    activeLayer = "oops";
-  } else if (
-    effectiveMood === "thinking" ||
-    effectiveMood === "curious" ||
-    effectiveMood === "working"
-  ) {
-    activeLayer = "thinking";
-  } else if (effectiveMood === "sleepy") {
-    activeLayer = "blink";
-  } else if (effectiveMood === "streaming") {
-    activeLayer = frameTick % 2 === 0 ? "talk1" : "talk2";
-  } else if (effectiveMood === "cast-obsidian") {
-    activeLayer = frameTick % 2 === 0 ? "obsidian1" : "obsidian2";
-  } else if (effectiveMood === "cast-hindsight") {
-    activeLayer = frameTick % 2 === 0 ? "hindsight1" : "hindsight2";
-  } else if (effectiveMood === "cast-sync") {
-    activeLayer = frameTick % 2 === 0 ? "obsidian1" : "hindsight1";
-  } else if (effectiveMood === "surprised") {
-    activeLayer = "talk1";
-  } else {
-    activeLayer = blinking ? "blink" : frameTick % 2 === 0 ? "idle1" : "idle2";
-  }
 
   const active =
     effectiveMood === "thinking" ||
@@ -261,14 +371,6 @@ export function HermesMascot({
             : "border-purple-500/35"
         }`;
 
-  const fadeClass = blinking
-    ? "transition-opacity duration-75 ease-out"
-    : effectiveMood === "idle" || effectiveMood === "listening" || effectiveMood === "cast-sync"
-      ? "transition-opacity duration-500 ease-in-out"
-      : effectiveMood === "streaming"
-        ? "transition-opacity duration-150 ease-in-out"
-        : "transition-opacity duration-300 ease-in-out";
-
   function handleClick() {
     if (settledMood === "idle") {
       setPoked(true);
@@ -302,23 +404,12 @@ export function HermesMascot({
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      {/* Stacked preloaded sprite layers for silky zero-flicker animation */}
-      <span className={`relative block w-full h-full pointer-events-none ${motionClass}`}>
-        {(Object.keys(SPRITE_URLS) as SpriteKey[]).map((key) => (
-          <img
-            key={key}
-            src={SPRITE_URLS[key]}
-            alt={key === activeLayer ? "Fairy Godfather" : ""}
-            aria-hidden={key === activeLayer ? undefined : "true"}
-            width={px}
-            height={px}
-            draggable={false}
-            className={`fg-sprite absolute inset-0 w-full h-full object-contain ${fadeClass} ${
-              key === activeLayer ? "opacity-100" : "opacity-0"
-            }`}
-          />
-        ))}
-      </span>
+      <canvas
+        ref={canvasRef}
+        width={FRAME_SIZE}
+        height={FRAME_SIZE}
+        className={`fg-sprite w-full h-full pointer-events-none ${motionClass}`}
+      />
     </span>
   );
 }
