@@ -47,6 +47,10 @@ export default function App() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [compacting, setCompacting] = useState(false);
   const [memoryProject, setMemoryProject] = useState<Project | null>(null);
+  const [composerActive, setComposerActive] = useState(false);
+  const [pokeWhisper, setPokeWhisper] = useState<string | null>(null);
+  const pokeCountRef = useRef(0);
+  const pokeTimerRef = useRef<number | null>(null);
   const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
 
   const showToast = useCallback((text: string) => {
@@ -188,6 +192,39 @@ export default function App() {
       : !streamingText
         ? "thinking"
         : "streaming";
+
+  let companionMood: MascotMood = lastReplyMood;
+  let companionLabel = "";
+  if (pokeWhisper) {
+    companionMood = "happy";
+    companionLabel = pokeWhisper;
+  } else if (compacting) {
+    companionMood = "thinking";
+    companionLabel = "compacting…";
+  } else if (sending) {
+    companionMood = streamingPhase === "idle" ? "thinking" : streamingPhase;
+    companionLabel =
+      streamingPhase === "working"
+        ? "working…"
+        : streamingPhase === "streaming"
+          ? "replying…"
+          : "thinking…";
+  } else if (composerActive) {
+    companionMood = "listening";
+    companionLabel = "listening";
+  }
+
+  function handlePokeCompanion() {
+    const whispers = ["all ears", "ready!", "let's build"];
+    const msg =
+      contextTokens > 16000
+        ? "want to /compact?"
+        : whispers[pokeCountRef.current % whispers.length];
+    pokeCountRef.current += 1;
+    setPokeWhisper(msg);
+    if (pokeTimerRef.current !== null) window.clearTimeout(pokeTimerRef.current);
+    pokeTimerRef.current = window.setTimeout(() => setPokeWhisper(null), 2000);
+  }
 
   async function handleCompact(saveToProject = false) {
     if (!activeTaskId || sending || compacting) return;
@@ -523,6 +560,9 @@ export default function App() {
             streamingModel={streamingModel}
             streamingStatus={streamingStatus}
             activeProject={activeProject}
+            companionMood={companionMood}
+            companionLabel={companionLabel}
+            onPokeCompanion={handlePokeCompanion}
             onCopy={(txt) => {
               navigator.clipboard?.writeText(txt);
               showToast("Copied to clipboard");
@@ -551,11 +591,10 @@ export default function App() {
             status={status}
             activeTask={activeTask}
             contextTokens={contextTokens}
-            lastReplyMood={lastReplyMood}
-            streamingPhase={streamingPhase}
             onSend={handleSend}
             onStop={() => abortRef.current?.abort()}
             onCompact={() => handleCompact(false)}
+            onInputActivityChange={setComposerActive}
             onOpenAnalytics={() => { setSettingsTab("analytics"); setSettingsOpen(true); }}
             onOpenCmd={() => setCmdOpen(true)}
             onUpload={async (file) => {
