@@ -25,77 +25,88 @@ interface Props {
   title?: string;
 }
 
-const FRAME_SIZE = 256;
+const CANVAS_SIZE = 256;
+const DEG = Math.PI / 180;
 
-const STRIP_URLS = {
-  idle: "/sprites/fg-strip-idle.png",
-  talk: "/sprites/fg-strip-talk.png",
-  thinking: "/sprites/fg-strip-thinking.png",
-  sleepy: "/sprites/fg-strip-sleepy.png",
-  obsidian: "/sprites/fg-strip-obsidian.png",
-  hindsight: "/sprites/fg-strip-hindsight.png",
+// Articulated joint pivots in 256x256 rig coordinate space
+const PIVOT = {
+  head: { x: 144, y: 49 },
+  wandArm: { x: 129, y: 69 },
+  leftArm: { x: 173, y: 69 },
+  coatL: { x: 120, y: 136 },
+  coatR: { x: 172, y: 138 },
+  wandTipLocal: { x: 75, y: 146 },
 } as const;
 
-const STILL_URLS = {
-  happy: "/sprites/fg-happy.png",
+const RIG_URLS = {
+  torso: "/sprites/rig/rig-torso.png",
+  coatL: "/sprites/rig/rig-coat-l.png",
+  coatR: "/sprites/rig/rig-coat-r.png",
+  armLeft: "/sprites/rig/rig-arm-left.png",
+  armWand: "/sprites/rig/rig-arm-wand.png",
+  headIdle: "/sprites/rig/rig-head-idle.png",
+  headBlink: "/sprites/rig/rig-head-blink.png",
+  headTalk: "/sprites/rig/rig-head-talk.png",
+  headHappy: "/sprites/rig/rig-head-happy.png",
   oops: "/sprites/fg-oops.png",
 } as const;
 
-type StripKey = keyof typeof STRIP_URLS;
-type StillKey = keyof typeof STILL_URLS;
-type AnimKey = StripKey | StillKey | "sync";
+type RigKey = keyof typeof RIG_URLS;
+type HeadKey = "headIdle" | "headBlink" | "headTalk" | "headHappy";
 
 const URGENT_MOODS = new Set<MascotMood>(["happy", "celebrate", "oops", "surprised"]);
-const MIN_MOOD_DWELL_MS = 900;
+const MIN_MOOD_DWELL_MS = 700;
 
-const stripCache: Partial<Record<StripKey, HTMLImageElement>> = {};
-const stillCache: Partial<Record<StillKey, HTMLImageElement>> = {};
-let cacheReady = false;
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  size: number;
+  color: string;
+  orbit: number;
+}
 
-function preloadAll(onLoad: () => void) {
+const rigCache: Partial<Record<RigKey, HTMLImageElement>> = {};
+let cacheLoaded = false;
+
+function preloadRig(onLoad: () => void) {
   if (typeof window === "undefined") return;
-  if (!cacheReady) {
-    cacheReady = true;
-    (Object.keys(STRIP_URLS) as StripKey[]).forEach((k) => {
+  if (!cacheLoaded) {
+    cacheLoaded = true;
+    (Object.keys(RIG_URLS) as RigKey[]).forEach((k) => {
       const img = new Image();
       img.onload = onLoad;
-      img.src = STRIP_URLS[k];
-      stripCache[k] = img;
-    });
-    (Object.keys(STILL_URLS) as StillKey[]).forEach((k) => {
-      const img = new Image();
-      img.onload = onLoad;
-      img.src = STILL_URLS[k];
-      stillCache[k] = img;
+      img.src = RIG_URLS[k];
+      rigCache[k] = img;
     });
   }
 }
 
-function moodToAnim(mood: MascotMood): AnimKey {
-  switch (mood) {
-    case "happy":
-    case "celebrate":
-      return "happy";
-    case "oops":
-      return "oops";
-    case "thinking":
-    case "curious":
-    case "working":
-      return "thinking";
-    case "sleepy":
-      return "sleepy";
-    case "streaming":
-    case "surprised":
-      return "talk";
-    case "cast-obsidian":
-      return "obsidian";
-    case "cast-hindsight":
-      return "hindsight";
-    case "cast-sync":
-      return "sync";
-    default:
-      return "idle";
-  }
+function drawPart(
+  ctx: CanvasRenderingContext2D,
+  key: RigKey,
+  pivotX: number,
+  pivotY: number,
+  angleDeg: number,
+  floatY: number,
+  extraY = 0,
+  alpha = 1
+) {
+  const img = rigCache[key];
+  if (!img || !img.complete || img.naturalWidth === 0 || alpha <= 0.01) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(pivotX, pivotY + floatY + extraY);
+  if (angleDeg !== 0) ctx.rotate(angleDeg * DEG);
+  ctx.drawImage(img, -pivotX, -pivotY);
+  ctx.restore();
+}
+
+function lerpSmooth(cur: number, target: number, speed: number, dt: number): number {
+  return cur + (target - cur) * (1 - Math.exp(-speed * dt));
 }
 
 export function HermesMascot({
@@ -121,27 +132,17 @@ export function HermesMascot({
   const pokeTimerRef = useRef<number | null>(null);
   const dwellTimerRef = useRef<number | null>(null);
   const lastMoodChangeRef = useRef<number>(Date.now());
-
-  // Strip player state stored in refs for silky rAF-driven playback
-  const targetAnimRef = useRef<AnimKey>(moodToAnim(mood));
-  const curStripRef = useRef<StripKey>("idle");
-  const curFrameRef = useRef<number>(0);
-  const phaseRef = useRef<"loop" | "enter" | "exit">("loop");
-  const exitToRef = useRef<AnimKey | null>(null);
-  const syncToggleRef = useRef<number>(0);
-  const dirtyRef = useRef<boolean>(true);
+  const moodRef = useRef<MascotMood>(mood);
+  const burstCountRef = useRef<number>(0);
 
   useEffect(() => {
-    preloadAll(() => {
-      dirtyRef.current = true;
-    });
+    preloadRig(() => {});
     return () => {
       if (pokeTimerRef.current !== null) window.clearTimeout(pokeTimerRef.current);
       if (dwellTimerRef.current !== null) window.clearTimeout(dwellTimerRef.current);
     };
   }, []);
 
-  // Mood hysteresis: immediate user reactions, 900ms dwell for streaming/tool phase shifts
   useEffect(() => {
     if (dwellTimerRef.current !== null) {
       window.clearTimeout(dwellTimerRef.current);
@@ -166,46 +167,14 @@ export function HermesMascot({
   const effectiveMood: MascotMood =
     poked && settledMood === "idle" ? "happy" : settledMood;
 
-  // Transition cleanly between sequential strips (enter 0->1, loop 2->5, exit 1->0)
   useEffect(() => {
-    const nextAnim = moodToAnim(effectiveMood);
-    const prevAnim = targetAnimRef.current;
-    if (nextAnim === prevAnim) return;
-    targetAnimRef.current = nextAnim;
-    dirtyRef.current = true;
-
-    const isEnterExit = (a: AnimKey) =>
-      a === "obsidian" || a === "hindsight" || a === "thinking";
-
-    if (isEnterExit(nextAnim)) {
-      curStripRef.current = nextAnim as StripKey;
-      curFrameRef.current = 0;
-      phaseRef.current = "enter";
-      exitToRef.current = null;
-    } else if (isEnterExit(prevAnim) && (nextAnim === "idle" || nextAnim === "sleepy")) {
-      // Gracefully reverse enter frames (1 -> 0) before settling into idle/sleepy
-      curStripRef.current = prevAnim as StripKey;
-      curFrameRef.current = 1;
-      phaseRef.current = "exit";
-      exitToRef.current = nextAnim;
-    } else if (nextAnim === "sync") {
-      curStripRef.current = "obsidian";
-      curFrameRef.current = 2;
-      phaseRef.current = "loop";
-      syncToggleRef.current = 0;
-      exitToRef.current = null;
-    } else if (nextAnim === "idle" || nextAnim === "talk" || nextAnim === "sleepy") {
-      curStripRef.current = nextAnim;
-      curFrameRef.current = 0;
-      phaseRef.current = "loop";
-      exitToRef.current = null;
-    } else {
-      phaseRef.current = "loop";
-      exitToRef.current = null;
+    moodRef.current = effectiveMood;
+    if (effectiveMood === "happy" || effectiveMood === "celebrate") {
+      burstCountRef.current += 10;
     }
   }, [effectiveMood]);
 
-  // Crisp 8–10 FPS pixel-locked sprite-strip player (ZERO warping!)
+  // 60 FPS Live2D-style articulated spring rig + live wand-tip particle emitter
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -213,112 +182,235 @@ export function HermesMascot({
     if (!ctx) return;
 
     let rafId = 0;
-    let lastStep = 0;
+    let lastTime = performance.now();
+    const startTime = lastTime;
 
-    const drawCurrent = () => {
-      const anim = targetAnimRef.current;
-      ctx.clearRect(0, 0, FRAME_SIZE, FRAME_SIZE);
-      ctx.imageSmoothingEnabled = false;
+    // Continuous spring-interpolated joint state
+    let floatY = 0;
+    let headAngle = 0;
+    let wandArmAngle = 0;
+    let leftArmAngle = 0;
+    let coatLAngle = 0;
+    let coatRAngle = 0;
+    let oopsAlpha = 0;
 
-      if (
-        phaseRef.current === "exit" ||
-        anim === "idle" ||
-        anim === "talk" ||
-        anim === "thinking" ||
-        anim === "sleepy" ||
-        anim === "obsidian" ||
-        anim === "hindsight" ||
-        anim === "sync"
-      ) {
-        const strip = stripCache[curStripRef.current];
-        if (strip && strip.complete && strip.naturalWidth > 0) {
-          const sx = curFrameRef.current * FRAME_SIZE;
-          ctx.drawImage(
-            strip,
-            sx,
-            0,
-            FRAME_SIZE,
-            FRAME_SIZE,
-            0,
-            0,
-            FRAME_SIZE,
-            FRAME_SIZE
-          );
+    // Natural eye-blink scheduler
+    let nextBlinkAt = 3.2 + Math.random() * 2.5;
+    let blinkEndAt = -1;
+
+    // Live wand-tip magic particles
+    const particles: Particle[] = [];
+    let spawnAcc = 0;
+
+    const render = (now: number) => {
+      rafId = window.requestAnimationFrame(render);
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+      const t = (now - startTime) / 1000;
+      const m = moodRef.current;
+
+      // Mood target poses + organic breathing
+      const isCast =
+        m === "cast-obsidian" ||
+        m === "cast-hindsight" ||
+        m === "cast-sync" ||
+        m === "working";
+      const floatSpeed = isCast ? 2.4 : m === "sleepy" ? 1.15 : m === "streaming" ? 2.6 : 1.75;
+      const floatAmp = isCast ? 6.0 : m === "sleepy" ? 2.5 : m === "streaming" ? 3.2 : 4.5;
+      const targetFloatY = Math.sin(t * floatSpeed) * floatAmp;
+      // 90° phase-lagged cloth sway feels genuinely weightless
+      const clothLag = Math.cos(t * floatSpeed);
+
+      let targetHead = Math.sin(t * 1.1) * 1.8;
+      let targetWand = Math.sin(t * 1.45) * 2.5;
+      let targetLeft = Math.cos(t * 1.3) * 2.0;
+      let targetCoatL = -clothLag * 3.2 + Math.sin(t * 2.3) * 1.2;
+      let targetCoatR = clothLag * 3.2 + Math.cos(t * 2.1) * 1.2;
+      let targetOops = 0;
+
+      if (m === "listening") {
+        targetHead = 3.5 + Math.sin(t * 1.8) * 1.5;
+        targetWand = 10 + Math.sin(t * 1.9) * 2.0;
+        targetLeft = -6 + Math.sin(t * 1.6) * 1.5;
+      } else if (m === "thinking" || m === "curious") {
+        targetHead = 6.5 + Math.sin(t * 1.0) * 2.2;
+        targetWand = 8 + Math.sin(t * 1.2) * 3.0;
+        targetLeft = -24 + Math.sin(t * 1.1) * 2.5;
+      } else if (m === "streaming") {
+        targetHead = Math.sin(t * 4.4) * 3.4 + 1.5;
+        targetWand = 24 + Math.sin(t * 3.8) * 6.5;
+        targetLeft = -14 + Math.sin(t * 3.2 + 0.7) * 5.0;
+      } else if (isCast) {
+        targetHead = 2.0 + Math.sin(t * 2.0) * 1.8;
+        targetWand = 44 + Math.sin(t * 3.2) * 5.5;
+        targetLeft = -10 + Math.sin(t * 2.4) * 3.0;
+        targetCoatL = -clothLag * 5.5 + Math.sin(t * 3.4) * 2.0;
+        targetCoatR = clothLag * 5.5 + Math.cos(t * 3.1) * 2.0;
+      } else if (m === "happy" || m === "celebrate") {
+        targetHead = 3.0 + Math.sin(t * 5.0) * 2.5;
+        targetWand = 34 + Math.sin(t * 5.6) * 6.0;
+        targetLeft = -18 + Math.sin(t * 5.0) * 4.0;
+      } else if (m === "surprised") {
+        targetHead = -3.0;
+        targetWand = 28;
+        targetLeft = -14;
+      } else if (m === "sleepy") {
+        targetHead = -8.5 + Math.sin(t * 1.0) * 2.2;
+        targetWand = -5 + Math.sin(t * 0.9) * 1.5;
+        targetLeft = 2;
+        targetCoatL = -clothLag * 1.8;
+        targetCoatR = clothLag * 1.8;
+      } else if (m === "oops") {
+        targetOops = 1;
+      }
+
+      // Smooth exponential damping (infinite in-between frames!)
+      floatY = lerpSmooth(floatY, targetFloatY, 5.5, dt);
+      headAngle = lerpSmooth(headAngle, targetHead, 6.0, dt);
+      wandArmAngle = lerpSmooth(wandArmAngle, targetWand, 5.0, dt);
+      leftArmAngle = lerpSmooth(leftArmAngle, targetLeft, 5.0, dt);
+      coatLAngle = lerpSmooth(coatLAngle, targetCoatL, 4.2, dt);
+      coatRAngle = lerpSmooth(coatRAngle, targetCoatR, 4.2, dt);
+      oopsAlpha = lerpSmooth(oopsAlpha, targetOops, 8.0, dt);
+
+      // Periodic natural eye blink
+      if (t >= nextBlinkAt && blinkEndAt < 0) {
+        blinkEndAt = t + 0.14;
+        nextBlinkAt = t + 3.6 + Math.random() * 2.8;
+      }
+      const isBlinking = blinkEndAt > 0 && t < blinkEndAt;
+      if (blinkEndAt > 0 && t >= blinkEndAt) blinkEndAt = -1;
+
+      let headKey: HeadKey = "headIdle";
+      if (m === "sleepy" || isBlinking) {
+        headKey = "headBlink";
+      } else if (m === "happy" || m === "celebrate") {
+        headKey = "headHappy";
+      } else if (m === "streaming") {
+        headKey = Math.sin(t * 14) > 0 ? "headTalk" : "headIdle";
+      } else if (m === "surprised") {
+        headKey = "headTalk";
+      }
+
+      // Compute live rotated wand-tip coordinates for exact particle emission
+      const rad = wandArmAngle * DEG;
+      const wx = PIVOT.wandTipLocal.x - PIVOT.wandArm.x;
+      const wy = PIVOT.wandTipLocal.y - PIVOT.wandArm.y;
+      const tipX = PIVOT.wandArm.x + wx * Math.cos(rad) - wy * Math.sin(rad);
+      const tipY = PIVOT.wandArm.y + floatY + wx * Math.sin(rad) + wy * Math.cos(rad);
+
+      // Emit mood-matched wand particles
+      const spawnRate = isCast ? 24 : m === "happy" || m === "celebrate" ? 18 : m === "streaming" ? 12 : 4.5;
+      spawnAcc += dt * spawnRate;
+
+      const palette =
+        m === "cast-obsidian"
+          ? ["#c084fc", "#a855f7", "#e9d5ff", "#f3e8ff"]
+          : m === "cast-hindsight"
+            ? ["#22d3ee", "#67e8f9", "#a5f3fc", "#ecfeff"]
+            : m === "cast-sync"
+              ? ["#c084fc", "#22d3ee", "#f3e8ff", "#67e8f9"]
+              : m === "oops"
+                ? ["#94a3b8", "#cbd5e1"]
+                : ["#fde047", "#f59e0b", "#fef08a"];
+
+      const spawnParticle = (burst = false) => {
+        if (particles.length >= 42) return;
+        const a = Math.random() * Math.PI * 2;
+        const spd = burst ? 26 + Math.random() * 44 : isCast ? 14 + Math.random() * 24 : 7 + Math.random() * 14;
+        particles.push({
+          x: tipX + (Math.random() - 0.5) * 4,
+          y: tipY + (Math.random() - 0.5) * 4,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd - (m === "oops" ? 16 : 10),
+          life: 0,
+          maxLife: burst ? 0.55 + Math.random() * 0.35 : 0.65 + Math.random() * 0.55,
+          size: isCast || burst ? 2.4 + Math.random() * 1.8 : 1.6 + Math.random() * 1.2,
+          color: palette[Math.floor(Math.random() * palette.length)],
+          orbit: isCast ? (Math.random() < 0.5 ? 1 : -1) * (1.8 + Math.random() * 2.2) : 0,
+        });
+      };
+
+      while (spawnAcc >= 1) {
+        spawnAcc -= 1;
+        spawnParticle(false);
+      }
+      while (burstCountRef.current > 0) {
+        burstCountRef.current -= 1;
+        spawnParticle(true);
+      }
+
+      // Draw frame
+      ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+
+      const rigAlpha = Math.max(0, 1 - oopsAlpha);
+      if (rigAlpha > 0.01) {
+        drawPart(ctx, "coatL", PIVOT.coatL.x, PIVOT.coatL.y, coatLAngle, floatY, 0, rigAlpha);
+        drawPart(ctx, "coatR", PIVOT.coatR.x, PIVOT.coatR.y, coatRAngle, floatY, 0, rigAlpha);
+        drawPart(ctx, "torso", 0, 0, 0, floatY, 0, rigAlpha);
+        drawPart(ctx, "armLeft", PIVOT.leftArm.x, PIVOT.leftArm.y, leftArmAngle, floatY, 0, rigAlpha);
+        drawPart(ctx, "armWand", PIVOT.wandArm.x, PIVOT.wandArm.y, wandArmAngle, floatY, 0, rigAlpha);
+        drawPart(ctx, headKey, PIVOT.head.x, PIVOT.head.y, headAngle, floatY, 0, rigAlpha);
+
+        // Live radial wand-tip magic glow
+        const glowRadius = isCast ? 24 + Math.sin(t * 7) * 5 : m === "streaming" ? 16 + Math.sin(t * 6) * 3 : 11;
+        const glowColor =
+          m === "cast-obsidian"
+            ? "rgba(192, 132, 252, 0.72)"
+            : m === "cast-hindsight"
+              ? "rgba(34, 211, 238, 0.7)"
+              : m === "cast-sync"
+                ? Math.sin(t * 4) > 0
+                  ? "rgba(192, 132, 252, 0.7)"
+                  : "rgba(34, 211, 238, 0.7)"
+                : "rgba(251, 191, 36, 0.55)";
+
+        const grad = ctx.createRadialGradient(tipX, tipY, 0, tipX, tipY, glowRadius);
+        grad.addColorStop(0, glowColor);
+        grad.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.save();
+        ctx.globalAlpha = rigAlpha;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(tipX, tipY, glowRadius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      if (oopsAlpha > 0.01) {
+        drawPart(ctx, "oops", 0, 0, 0, floatY * 0.5, 0, oopsAlpha);
+      }
+
+      // Update & draw 60 FPS magic particles
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.life += dt;
+        if (p.life >= p.maxLife) {
+          particles.splice(i, 1);
+          continue;
         }
-      } else {
-        const still = stillCache[anim as StillKey];
-        if (still && still.complete && still.naturalWidth > 0) {
-          ctx.drawImage(still, 0, 0, FRAME_SIZE, FRAME_SIZE);
+        if (p.orbit !== 0) {
+          const dx = p.x - tipX;
+          const dy = p.y - tipY;
+          p.vx += -dy * p.orbit * dt;
+          p.vy += dx * p.orbit * dt;
         }
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        const lifeRatio = 1 - p.life / p.maxLife;
+        ctx.save();
+        ctx.globalAlpha = lifeRatio * lifeRatio * 0.92;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * (0.4 + 0.6 * lifeRatio), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
     };
 
-    const tick = (now: number) => {
-      rafId = window.requestAnimationFrame(tick);
-
-      const anim = targetAnimRef.current;
-      const stepMs =
-        phaseRef.current === "enter" || phaseRef.current === "exit"
-          ? 110 // ~9 FPS arm-raise/lower transitions
-          : anim === "obsidian" || anim === "hindsight" || anim === "sync"
-            ? 125 // 8 FPS swirling magic loops
-            : anim === "talk"
-              ? 155 // ~6.5 FPS lively speaking cycle
-              : anim === "thinking"
-                ? 240 // ~4.2 FPS thoughtful pondering loop
-                : anim === "sleepy"
-                  ? 420 // ~2.4 FPS peaceful breathing doze
-                  : anim === "idle"
-                    ? 280 // calm ~3.6 FPS floating coat wave
-                    : 300;
-
-      if (!dirtyRef.current && now - lastStep < stepMs) return;
-
-      if (now - lastStep >= stepMs) {
-        lastStep = now;
-        if (phaseRef.current === "enter") {
-          if (curFrameRef.current < 2) {
-            curFrameRef.current += 1;
-          }
-          if (curFrameRef.current >= 2) {
-            phaseRef.current = "loop";
-          }
-        } else if (phaseRef.current === "exit") {
-          if (curFrameRef.current > 0) {
-            curFrameRef.current -= 1;
-          } else {
-            phaseRef.current = "loop";
-            const dest = exitToRef.current;
-            exitToRef.current = null;
-            if (dest === "idle" || dest === "talk" || dest === "sleepy") {
-              curStripRef.current = dest;
-              curFrameRef.current = 0;
-            }
-          }
-        } else if (anim === "obsidian" || anim === "hindsight" || anim === "thinking") {
-          // Loop frames 2 -> 3 -> 4 -> 5
-          curFrameRef.current =
-            curFrameRef.current >= 5 || curFrameRef.current < 2
-              ? 2
-              : curFrameRef.current + 1;
-        } else if (anim === "sync") {
-          if (curFrameRef.current >= 5 || curFrameRef.current < 2) {
-            syncToggleRef.current = 1 - syncToggleRef.current;
-            curStripRef.current = syncToggleRef.current === 0 ? "obsidian" : "hindsight";
-            curFrameRef.current = 2;
-          } else {
-            curFrameRef.current += 1;
-          }
-        } else if (anim === "idle" || anim === "talk" || anim === "sleepy") {
-          curFrameRef.current = (curFrameRef.current + 1) % 6;
-        }
-      }
-
-      dirtyRef.current = false;
-      drawCurrent();
-    };
-
-    rafId = window.requestAnimationFrame(tick);
+    rafId = window.requestAnimationFrame(render);
     return () => window.cancelAnimationFrame(rafId);
   }, []);
 
@@ -333,39 +425,22 @@ export function HermesMascot({
     isCasting ||
     effectiveMood === "streaming";
 
-  const motionClass =
-    effectiveMood === "streaming"
-      ? "fg-talk-step"
-      : isCasting
-        ? "fg-cast-step"
-        : effectiveMood === "celebrate"
-          ? "fg-celebrate-hop"
-          : effectiveMood === "surprised"
-            ? "fg-startle-hop"
-            : effectiveMood === "sleepy"
-              ? "fg-sleep-breathe brightness-90"
-              : effectiveMood === "oops"
-                ? "fg-sigh-step"
-                : effectiveMood === "happy"
-                  ? "fg-poke-pop"
-                  : "fg-idle-step";
-
   const glowClass =
     effectiveMood === "cast-obsidian"
-      ? "drop-shadow-[0_4px_18px_rgba(168,85,247,0.48)]"
+      ? "drop-shadow-[0_4px_18px_rgba(168,85,247,0.45)]"
       : effectiveMood === "cast-hindsight"
-        ? "drop-shadow-[0_4px_18px_rgba(34,211,238,0.45)]"
+        ? "drop-shadow-[0_4px_18px_rgba(34,211,238,0.42)]"
         : effectiveMood === "cast-sync"
-          ? "drop-shadow-[0_4px_20px_rgba(192,132,252,0.5)]"
+          ? "drop-shadow-[0_4px_20px_rgba(192,132,252,0.48)]"
           : effectiveMood === "oops"
             ? "drop-shadow-[0_4px_12px_rgba(96,165,250,0.22)]"
             : effectiveMood === "sleepy"
-              ? "drop-shadow-[0_4px_10px_rgba(147,51,234,0.18)]"
+              ? "drop-shadow-[0_4px_10px_rgba(147,51,234,0.18)] brightness-90"
               : effectiveMood === "celebrate"
                 ? "drop-shadow-[0_5px_20px_rgba(251,191,36,0.42)]"
                 : active || effectiveMood === "happy" || effectiveMood === "surprised" || hovered || poked
-                  ? "drop-shadow-[0_5px_16px_rgba(245,158,11,0.3)]"
-                  : "drop-shadow-[0_4px_14px_rgba(147,51,234,0.24)]";
+                  ? "drop-shadow-[0_5px_16px_rgba(245,158,11,0.28)]"
+                  : "drop-shadow-[0_4px_14px_rgba(147,51,234,0.22)]";
 
   const wrapClass =
     isLg || isMd || isCompanion || isPrompt
@@ -379,6 +454,7 @@ export function HermesMascot({
         }`;
 
   function handleClick() {
+    burstCountRef.current += 14;
     if (settledMood === "idle") {
       setPoked(true);
       if (pokeTimerRef.current !== null) window.clearTimeout(pokeTimerRef.current);
@@ -413,9 +489,9 @@ export function HermesMascot({
     >
       <canvas
         ref={canvasRef}
-        width={FRAME_SIZE}
-        height={FRAME_SIZE}
-        className={`fg-sprite w-full h-full pointer-events-none ${motionClass}`}
+        width={CANVAS_SIZE}
+        height={CANVAS_SIZE}
+        className="w-full h-full pointer-events-none"
       />
     </span>
   );
