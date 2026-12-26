@@ -3,7 +3,9 @@
 import asyncio
 import base64
 import json
+import shutil
 import uuid
+import zipfile
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 from pathlib import Path
@@ -11,38 +13,96 @@ from typing import Any
 
 from pypdf import PdfReader
 
+from ..config import HERMES_DATA_DIR
 from ..db import get_all_settings, get_db
 from ..providers import hermes, openrouter
 
 MAX_HISTORY_MESSAGES = 40
 MAX_DOC_CHARS = 16000
+MAX_INLINE_IMAGES = 3
+MAX_INLINE_IMAGE_BYTES = 3_000_000
+MAX_ZIP_FILES = 200
+MAX_ZIP_BYTES = 150_000_000
+
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+TEXT_EXTS = {
+    ".txt", ".md", ".csv", ".tsv", ".json", ".yaml", ".yml", ".xml",
+    ".html", ".htm", ".css", ".js", ".ts", ".tsx", ".jsx", ".py",
+    ".sh", ".log", ".sql", ".toml", ".ini", ".cfg",
+}
 
 
-def _read_document(ws_path: str, filename: str) -> str:
-    p = Path(ws_path) / filename
-    if not p.exists():
+def _stage_for_hermes(task_id: str, src: Path, fname: str) -> Path:
+    """Copy an uploaded file into HERMES_DATA_DIR/uploads/<task_id>/ when writable."""
+    try:
+        if HERMES_DATA_DIR.exists():
+            dest_dir = HERMES_DATA_DIR / "uploads" / task_id
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            dest = dest_dir / fname
+            shutil.copy2(src, dest)
+            return dest.resolve()
+    except Exception:
+        pass
+    return src.resolve()
+
+
+def _extract_zip_safely(zip_path: Path, dest_dir: Path) -> list[Path]:
+    """Safely extract a zip archive while blocking zip-slip and macOS metadata junk."""
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest_root = dest_dir.resolve()
+    extracted: list[Path] = []
+    total_bytes = 0
+
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            name = info.filename.replace("\\", "/")
+            parts = [p for p in name.split("/") if p]
+            if not parts or parts[0] == "__MACOSX" or parts[-1].startswith("._"):
+                continue
+            if len(extracted) >= MAX_ZIP_FILES:
+                break
+            if total_bytes + info.file_size > MAX_ZIP_BYTES:
+                break
+            target = (dest_root / Path(*parts)).resolve()
+            if dest_root not in target.parents:
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(info, "r") as src_f, open(target, "wb") as dst_f:
+                shutil.copyfileobj(src_f, dst_f)
+            total_bytes += info.file_size
+            extracted.append(target)
+
+    return sorted(extracted)
+
+
+def _read_document(path: Path) -> str:
+    if not path.exists():
         return ""
-    if p.suffix.lower() == ".pdf":
+    if path.suffix.lower() == ".pdf":
         try:
-            reader = PdfReader(str(p))
+            reader = PdfReader(str(path))
             pages = [page.extract_text() or "" for page in reader.pages[:25]]
             return "\n\n".join(pages).strip()[:MAX_DOC_CHARS] or "(Empty PDF)"
         except Exception as exc:
             return f"(Failed to read PDF: {exc})"
-    return p.read_text(encoding="utf-8", errors="replace")[:MAX_DOC_CHARS]
+    return path.read_text(encoding="utf-8", errors="replace")[:MAX_DOC_CHARS]
 
 
 def _prepare_attachments(
+    task_id: str,
     ws_path: str,
     prompt: str,
     attachments: list[dict[str, Any]] | None,
 ) -> tuple[str, list[dict[str, Any]] | None, str]:
-    """Attach images as base64 image_url blocks and inline text/PDF documents."""
+    """Stage uploads where Hermes can read them, auto-extract zips, and avoid binary-as-text."""
     if not attachments:
         return prompt, None, ""
 
     doc_sections: list[str] = []
     image_blocks: list[dict[str, Any]] = []
+    inline_img_bytes = 0
     labels: list[str] = []
 
     for att in attachments:
@@ -53,15 +113,52 @@ def _prepare_attachments(
         if not fpath.exists():
             continue
         labels.append(fname)
+        staged = _stage_for_hermes(task_id, fpath, fname)
         ext = fpath.suffix.lower()
-        if ext in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
-            mime = "image/jpeg" if ext in {".jpg", ".jpeg"} else f"image/{ext.lstrip('.')}"
-            b64 = base64.b64encode(fpath.read_bytes()).decode("ascii")
-            image_blocks.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
+
+        if ext == ".zip":
+            try:
+                extract_dir = staged.parent / (staged.stem.strip() or "archive")
+                extracted = _extract_zip_safely(staged, extract_dir)
+                if extracted:
+                    lines = [
+                        f"- {p} ({max(1, round(p.stat().st_size / 1024))} KB)"
+                        for p in extracted
+                    ]
+                    doc_sections.append(
+                        f"[Attached Archive: {fname} — extracted {len(extracted)} files to {extract_dir}]\n"
+                        + "\n".join(lines)
+                    )
+                else:
+                    doc_sections.append(
+                        f"[Attached Archive: {fname} saved at {staged} — no readable files extracted]"
+                    )
+            except Exception as exc:
+                doc_sections.append(
+                    f"[Attached Archive: {fname} saved at {staged} — failed to extract: {exc}]"
+                )
+        elif ext in IMAGE_EXTS:
+            raw_bytes = fpath.read_bytes()
+            doc_sections.append(
+                f"[Attached Image: {fname} ({max(1, round(len(raw_bytes) / 1024))} KB) saved at {staged}]"
+            )
+            if (
+                len(image_blocks) < MAX_INLINE_IMAGES
+                and inline_img_bytes + len(raw_bytes) <= MAX_INLINE_IMAGE_BYTES
+            ):
+                mime = "image/jpeg" if ext in {".jpg", ".jpeg"} else f"image/{ext.lstrip('.')}"
+                b64 = base64.b64encode(raw_bytes).decode("ascii")
+                image_blocks.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
+                inline_img_bytes += len(raw_bytes)
+        elif ext == ".pdf" or ext in TEXT_EXTS:
+            raw_doc = _read_document(fpath)
+            header = f"[Attached Document: {fname} saved at {staged}]"
+            doc_sections.append(f"{header}\n{raw_doc}" if raw_doc else header)
         else:
-            raw_doc = _read_document(ws_path, fname)
-            if raw_doc:
-                doc_sections.append(f"[Attached Document: {fname}]\n{raw_doc}")
+            size_kb = max(1, round(fpath.stat().st_size / 1024))
+            doc_sections.append(
+                f"[Attached File: {fname} ({size_kb} KB) saved at {staged} — binary file, inspect with tools/Python]"
+            )
 
     enriched_text = prompt
     if doc_sections:
@@ -256,7 +353,7 @@ async def run_turn_stream(
     if attachments:
         yield {"type": "status", "text": "Preparing attachments..."}
     enriched_prompt, multimodal_content, display_suffix = _prepare_attachments(
-        ws_path, user_prompt, attachments
+        task_id, ws_path, user_prompt, attachments
     )
 
     prev_response_id = str(task.get("hermes_response_id") or "").strip()
