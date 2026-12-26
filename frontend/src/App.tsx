@@ -370,9 +370,32 @@ export default function App() {
     }
   }
 
+  const activeTool = (() => {
+    if (!sending) return null;
+    const tool = [...streamingTools].reverse().find((t) => !t.done);
+    if (!tool) return null;
+    const nameLower = tool.name.toLowerCase();
+    const haystack = `${tool.name} ${tool.args}`.toLowerCase();
+    if (/hindsight|retain|recall|reflect/.test(haystack)) {
+      const label = /retain|save|store|write/.test(nameLower)
+        ? "saving memory…"
+        : /reflect/.test(nameLower)
+          ? "reflecting…"
+          : "recalling memory…";
+      return { mood: "cast-hindsight" as MascotMood, label };
+    }
+    if (/obsidian|\/vault|working-memory/.test(haystack)) {
+      const label = /write|edit|patch|create|append|update|save/.test(nameLower)
+        ? "scribing note…"
+        : "reading vault…";
+      return { mood: "cast-obsidian" as MascotMood, label };
+    }
+    return { mood: "working" as MascotMood, label: "working…" };
+  })();
+
   const streamingPhase: "idle" | "thinking" | "working" | "streaming" = !sending
     ? "idle"
-    : streamingTools.some((t) => !t.done)
+    : activeTool
       ? "working"
       : !streamingText
         ? "thinking"
@@ -406,16 +429,30 @@ export default function App() {
     companionMood = reaction.mood;
     companionLabel = reaction.label;
   } else if (compacting) {
-    companionMood = "thinking";
-    companionLabel = "compacting…";
+    companionMood = "cast-sync";
+    companionLabel = "syncing memory…";
   } else if (sending) {
-    companionMood = streamingPhase === "idle" ? "thinking" : streamingPhase;
-    companionLabel =
-      streamingPhase === "working"
-        ? "working…"
-        : streamingPhase === "streaming"
-          ? "replying…"
-          : "thinking…";
+    if (activeTool) {
+      companionMood = activeTool.mood;
+      companionLabel = activeTool.label;
+    } else if (/compact/i.test(streamingStatus)) {
+      companionMood = "cast-sync";
+      companionLabel = "syncing memory…";
+    } else if (/obsidian/i.test(streamingStatus)) {
+      companionMood = "cast-obsidian";
+      companionLabel = "reading vault…";
+    } else if (/hindsight/i.test(streamingStatus)) {
+      companionMood = "cast-hindsight";
+      companionLabel = "recalling memory…";
+    } else {
+      companionMood = streamingPhase === "idle" ? "thinking" : streamingPhase;
+      companionLabel =
+        streamingPhase === "working"
+          ? "working…"
+          : streamingPhase === "streaming"
+            ? "replying…"
+            : "thinking…";
+    }
   } else if (composerActive) {
     companionMood = "listening";
     companionLabel = "listening";

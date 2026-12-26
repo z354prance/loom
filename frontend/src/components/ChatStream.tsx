@@ -259,7 +259,17 @@ export function ChatStream({
               />
             </div>
             {companionLabel && (
-              <span className="text-[10px] tracking-wider text-amber-400/90 text-center leading-tight max-w-[116px]">
+              <span
+                className={`text-[10px] tracking-wider text-center leading-tight max-w-[116px] ${
+                  companionMood === "cast-obsidian"
+                    ? "text-purple-400/95"
+                    : companionMood === "cast-hindsight"
+                      ? "text-cyan-400/95"
+                      : companionMood === "cast-sync"
+                        ? "text-purple-300/95"
+                        : "text-amber-400/90"
+                }`}
+              >
                 {companionLabel}
               </span>
             )}

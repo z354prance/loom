@@ -564,6 +564,28 @@ html, body, #root {
 .fg-burst-5 { animation: fg-burst-5 660ms ease-out forwards; }
 .fg-burst-6 { animation: fg-burst-6 700ms ease-out forwards; }
 
+@keyframes fg-spell-rise {
+  0% { opacity: 0; transform: translate(0px, 3px) scale(0.8); }
+  25% { opacity: 1; transform: translate(-1px, -1px) scale(1.1); }
+  75% { opacity: 0.9; transform: translate(2px, -7px) scale(1); }
+  100% { opacity: 0; transform: translate(3px, -11px) scale(0.5); }
+}
+
+@keyframes fg-rune-float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-2.5px); }
+}
+
+.fg-spell-rise {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fg-spell-rise 1.2s steps(5, end) infinite;
+}
+
+.fg-rune-float {
+  animation: fg-rune-float 1.6s steps(3, end) infinite;
+}
+
 
 
 

@@ -5,6 +5,9 @@ export type MascotMood =
   | "listening"
   | "thinking"
   | "working"
+  | "cast-obsidian"
+  | "cast-hindsight"
+  | "cast-sync"
   | "streaming"
   | "happy"
   | "celebrate"
@@ -76,13 +79,18 @@ export function HermesMascot({
     };
   }, []);
 
-  // Classic 2-frame JRPG talking / casting loop during streaming & working
+  // Classic 2-frame JRPG talking / casting loop during streaming, working & magic casts
   useEffect(() => {
-    if (mood !== "streaming" && mood !== "working") {
+    const isCasting =
+      mood === "working" ||
+      mood === "cast-obsidian" ||
+      mood === "cast-hindsight" ||
+      mood === "cast-sync";
+    if (mood !== "streaming" && !isCasting) {
       setLoopFrame(false);
       return;
     }
-    const intervalMs = mood === "streaming" ? 380 : 500;
+    const intervalMs = mood === "streaming" ? 380 : isCasting && mood !== "working" ? 460 : 500;
     const id = window.setInterval(() => {
       setLoopFrame((f) => !f);
     }, intervalMs);
@@ -120,24 +128,30 @@ export function HermesMascot({
       ? "happy"
       : mood;
 
+  const isCasting =
+    effectiveMood === "working" ||
+    effectiveMood === "cast-obsidian" ||
+    effectiveMood === "cast-hindsight" ||
+    effectiveMood === "cast-sync";
+
   const spriteSrc =
     effectiveMood === "happy" || effectiveMood === "celebrate"
       ? SPRITE_URLS.happy
       : effectiveMood === "oops"
         ? SPRITE_URLS.oops
-        : (effectiveMood === "streaming" || effectiveMood === "working") && loopFrame
+        : (effectiveMood === "streaming" || isCasting) && loopFrame
           ? SPRITE_URLS.happy
           : SPRITE_URLS.idle;
 
   const active =
     effectiveMood === "thinking" ||
-    effectiveMood === "working" ||
+    isCasting ||
     effectiveMood === "streaming";
 
   const motionClass =
     effectiveMood === "streaming"
       ? "fg-talk-step"
-      : effectiveMood === "working"
+      : isCasting
         ? "fg-cast-step"
         : effectiveMood === "celebrate"
           ? "fg-celebrate-hop"
@@ -154,15 +168,21 @@ export function HermesMascot({
                     : "fg-idle-step";
 
   const glowClass =
-    effectiveMood === "oops"
-      ? "drop-shadow-[0_4px_12px_rgba(96,165,250,0.22)]"
-      : effectiveMood === "sleepy"
-        ? "drop-shadow-[0_4px_10px_rgba(147,51,234,0.18)]"
-        : effectiveMood === "celebrate"
-          ? "drop-shadow-[0_6px_22px_rgba(251,191,36,0.48)]"
-          : active || effectiveMood === "happy" || effectiveMood === "surprised" || hovered || poked
-            ? "drop-shadow-[0_6px_18px_rgba(245,158,11,0.34)]"
-            : "drop-shadow-[0_4px_14px_rgba(147,51,234,0.28)]";
+    effectiveMood === "cast-obsidian"
+      ? "drop-shadow-[0_6px_22px_rgba(168,85,247,0.52)]"
+      : effectiveMood === "cast-hindsight"
+        ? "drop-shadow-[0_6px_22px_rgba(34,211,238,0.48)]"
+        : effectiveMood === "cast-sync"
+          ? "drop-shadow-[0_6px_24px_rgba(192,132,252,0.52)]"
+          : effectiveMood === "oops"
+            ? "drop-shadow-[0_4px_12px_rgba(96,165,250,0.22)]"
+            : effectiveMood === "sleepy"
+              ? "drop-shadow-[0_4px_10px_rgba(147,51,234,0.18)]"
+              : effectiveMood === "celebrate"
+                ? "drop-shadow-[0_6px_22px_rgba(251,191,36,0.48)]"
+                : active || effectiveMood === "happy" || effectiveMood === "surprised" || hovered || poked
+                  ? "drop-shadow-[0_6px_18px_rgba(245,158,11,0.34)]"
+                  : "drop-shadow-[0_4px_14px_rgba(147,51,234,0.28)]";
 
   const wrapClass = isLg
     ? `relative inline-flex items-center justify-center select-none shrink-0 transition-transform duration-150 ${
@@ -302,6 +322,84 @@ export function HermesMascot({
           <rect x="17" y="16" width="2" height="2" fill="#F59E0B" className="fg-pixel-spark" style={{ animationDelay: "300ms" }} />
           <rect x="23" y="5" width="2" height="2" fill="#FDE047" className="fg-pixel-spark" style={{ animationDelay: "440ms" }} />
           <rect x="14" y="11" width="2" height="2" fill="#E9D5FF" className="fg-pixel-spark" style={{ animationDelay: "580ms" }} />
+        </svg>
+      )}
+
+      {/* Obsidian magic cast: royal violet crystal shard + rising amethyst runes */}
+      {effectiveMood === "cast-obsidian" && showOverlays && (
+        <svg
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          viewBox="0 0 64 64"
+          fill="none"
+          aria-hidden="true"
+        >
+          {/* Floating 16-bit Obsidian crystal shard */}
+          <g className="fg-rune-float">
+            <rect x="49" y="4" width="3" height="2" fill="#F3E8FF" />
+            <rect x="47" y="6" width="7" height="3" fill="#C084FC" />
+            <rect x="46" y="9" width="9" height="4" fill="#A855F7" />
+            <rect x="47" y="13" width="7" height="3" fill="#7E22CE" />
+            <rect x="49" y="16" width="3" height="2" fill="#581C87" />
+            <rect x="48" y="8" width="2" height="4" fill="#E9D5FF" />
+          </g>
+          {/* Wand-tip violet spell motes */}
+          <rect x="20" y="14" width="2.5" height="2.5" fill="#E9D5FF" className="fg-spell-rise" />
+          <rect x="25" y="11" width="2" height="2" fill="#C084FC" className="fg-spell-rise" style={{ animationDelay: "220ms" }} />
+          <rect x="16" y="12" width="2.5" height="2.5" fill="#A855F7" className="fg-spell-rise" style={{ animationDelay: "440ms" }} />
+          <rect x="22" y="8" width="2" height="2" fill="#F3E8FF" className="fg-spell-rise" style={{ animationDelay: "660ms" }} />
+          <rect x="14" y="17" width="2" height="2" fill="#7E22CE" className="fg-spell-rise" style={{ animationDelay: "880ms" }} />
+        </svg>
+      )}
+
+      {/* Hindsight magic cast: astral cyan memory orb + drifting cyan wisps */}
+      {effectiveMood === "cast-hindsight" && showOverlays && (
+        <svg
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          viewBox="0 0 64 64"
+          fill="none"
+          aria-hidden="true"
+        >
+          {/* Floating 16-bit astral memory orb / eye */}
+          <g className="fg-rune-float">
+            <rect x="47" y="6" width="8" height="8" fill="#0E7490" />
+            <rect x="45" y="8" width="12" height="4" fill="#22D3EE" />
+            <rect x="48" y="5" width="6" height="10" fill="#22D3EE" />
+            <rect x="49" y="8" width="4" height="4" fill="#ECFEFF" />
+            <rect x="50" y="9" width="2" height="2" fill="#0891B2" />
+          </g>
+          {/* Wand-tip cyan memory wisps */}
+          <rect x="20" y="14" width="2.5" height="2.5" fill="#ECFEFF" className="fg-spell-rise" />
+          <rect x="25" y="11" width="2" height="2" fill="#67E8F9" className="fg-spell-rise" style={{ animationDelay: "220ms" }} />
+          <rect x="16" y="12" width="2.5" height="2.5" fill="#22D3EE" className="fg-spell-rise" style={{ animationDelay: "440ms" }} />
+          <rect x="22" y="8" width="2" height="2" fill="#A5F3FC" className="fg-spell-rise" style={{ animationDelay: "660ms" }} />
+          <rect x="14" y="17" width="2" height="2" fill="#38BDF8" className="fg-spell-rise" style={{ animationDelay: "880ms" }} />
+        </svg>
+      )}
+
+      {/* Dual-element sync cast: Obsidian violet + Hindsight cyan weave */}
+      {effectiveMood === "cast-sync" && showOverlays && (
+        <svg
+          className="absolute inset-0 w-full h-full pointer-events-none"
+          viewBox="0 0 64 64"
+          fill="none"
+          aria-hidden="true"
+        >
+          {/* Mini crystal (violet) + mini orb (cyan) */}
+          <g className="fg-rune-float">
+            <rect x="45" y="6" width="3" height="2" fill="#E9D5FF" />
+            <rect x="44" y="8" width="5" height="4" fill="#A855F7" />
+            <rect x="45" y="12" width="3" height="2" fill="#7E22CE" />
+          </g>
+          <g className="fg-rune-float" style={{ animationDelay: "450ms" }}>
+            <rect x="52" y="7" width="6" height="6" fill="#22D3EE" />
+            <rect x="54" y="9" width="2" height="2" fill="#ECFEFF" />
+          </g>
+          {/* Alternating violet & cyan spell motes from wand */}
+          <rect x="20" y="14" width="2.5" height="2.5" fill="#C084FC" className="fg-spell-rise" />
+          <rect x="25" y="12" width="2.5" height="2.5" fill="#22D3EE" className="fg-spell-rise" style={{ animationDelay: "180ms" }} />
+          <rect x="16" y="13" width="2" height="2" fill="#E9D5FF" className="fg-spell-rise" style={{ animationDelay: "360ms" }} />
+          <rect x="22" y="8" width="2" height="2" fill="#67E8F9" className="fg-spell-rise" style={{ animationDelay: "540ms" }} />
+          <rect x="18" y="17" width="2" height="2" fill="#FEF08A" className="fg-spell-rise" style={{ animationDelay: "720ms" }} />
         </svg>
       )}
 
