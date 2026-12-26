@@ -168,7 +168,6 @@ export function HermesMascot({
     let blend = 1;
     let fadeDur = 0.28;
 
-    let floatY = 0;
     let tipX = WAND_TIP.idle.x;
     let tipY = WAND_TIP.idle.y;
 
@@ -194,11 +193,6 @@ export function HermesMascot({
         m === "cast-hindsight" ||
         m === "cast-sync" ||
         m === "working";
-
-      // Smooth pure vertical levitation (zero rocking, zero cutout seams)
-      const floatSpeed = isCast ? 2.2 : m === "sleepy" ? 1.1 : m === "streaming" ? 2.3 : 1.65;
-      const floatAmp = isCast ? 5.5 : m === "sleepy" ? 2.5 : m === "streaming" ? 3.0 : 4.5;
-      floatY = lerpSmooth(floatY, Math.sin(t * floatSpeed) * floatAmp, 5.5, dt);
 
       // Periodic natural eye blink while idle / listening
       if (t >= nextBlinkAt && blinkEndAt < 0) {
@@ -241,14 +235,21 @@ export function HermesMascot({
       }
 
       if (desiredKey !== toKey) {
-        fromKey = toKey;
-        toKey = desiredKey;
-        blend = 0;
-        const blinkSwap = desiredKey === "blink" || fromKey === "blink";
+        const blinkSwap =
+          (desiredKey === "blink" && toKey === "idle") ||
+          (desiredKey === "idle" && toKey === "blink");
         const talkSwap =
           (desiredKey === "talk1" || desiredKey === "talk2") &&
-          (fromKey === "talk1" || fromKey === "talk2");
-        fadeDur = blinkSwap ? 0.075 : talkSwap ? 0.14 : 0.28;
+          (toKey === "talk1" || toKey === "talk2");
+        fromKey = toKey;
+        toKey = desiredKey;
+        // Instant crisp swap for blinks & talk frames (zero alpha-dip flicker)
+        if (blinkSwap || talkSwap) {
+          blend = 1;
+        } else {
+          blend = 0;
+          fadeDur = 0.24;
+        }
       }
 
       if (blend < 1) {
@@ -258,7 +259,7 @@ export function HermesMascot({
       // Smoothly glide the live wand-tip particle emitter between pose coordinates
       const targetTip = WAND_TIP[toKey];
       tipX = lerpSmooth(tipX, targetTip.x, 7.5, dt);
-      tipY = lerpSmooth(tipY, targetTip.y + floatY, 7.5, dt);
+      tipY = lerpSmooth(tipY, targetTip.y, 7.5, dt);
 
       const spawnRate = isCast ? 24 : m === "happy" || m === "celebrate" ? 18 : m === "streaming" ? 12 : 4.5;
       spawnAcc += dt * spawnRate;
@@ -300,21 +301,21 @@ export function HermesMascot({
         spawnParticle(true);
       }
 
-      // Draw crisp whole sprites with smooth cross-fade
+      // Draw crisp whole sprites fixed at (0,0) — GPU class handles smooth float (zero row shimmer)
       ctx.clearRect(0, 0, CANVAS_SIZE, CANVAS_SIZE);
       ctx.imageSmoothingEnabled = false;
 
-      const drawY = Math.round(floatY);
       const fromImg = spriteCache[fromKey];
       const toImg = spriteCache[toKey];
 
       if (blend < 1 && fromImg?.complete && fromImg.naturalWidth > 0 && fromKey !== toKey) {
-        ctx.globalAlpha = 1 - blend;
-        ctx.drawImage(fromImg, 0, drawY);
+        // Equal-energy fade keeps combined opacity ~1.0 so cross-fades never dim/flash
+        ctx.globalAlpha = Math.max(0, 1 - blend * blend);
+        ctx.drawImage(fromImg, 0, 0);
       }
       if (toImg?.complete && toImg.naturalWidth > 0) {
-        ctx.globalAlpha = blend;
-        ctx.drawImage(toImg, 0, drawY);
+        ctx.globalAlpha = blend < 1 ? Math.sqrt(blend) : 1;
+        ctx.drawImage(toImg, 0, 0);
       }
       ctx.globalAlpha = 1;
 
@@ -421,6 +422,17 @@ export function HermesMascot({
     onClick?.();
   }
 
+  const motionClass =
+    effectiveMood === "streaming"
+      ? "fg-talk-step"
+      : isCasting
+        ? "fg-cast-step"
+        : effectiveMood === "sleepy"
+          ? "fg-sleep-breathe"
+          : effectiveMood === "oops"
+            ? "fg-sigh-step"
+            : "fg-idle-step";
+
   return (
     <span
       className={wrapClass}
@@ -449,7 +461,7 @@ export function HermesMascot({
         ref={canvasRef}
         width={CANVAS_SIZE}
         height={CANVAS_SIZE}
-        className="fg-sprite w-full h-full pointer-events-none"
+        className={`fg-sprite w-full h-full pointer-events-none ${motionClass}`}
       />
     </span>
   );
