@@ -1,7 +1,10 @@
 import { memo, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
+import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import "katex/dist/katex.min.css";
 
 function extractText(node: ReactNode): string {
   if (typeof node === "string") return node;
@@ -15,7 +18,16 @@ function extractText(node: ReactNode): string {
 
 function buildMermaidHtml(diagram: string): string {
   const escaped = diagram.replace(/<\/script>/gi, "<\\/script>");
-  return `<!doctype html><html><head><style>body{margin:0;padding:12px;background:#0d0f13;color:#e5e7eb;display:flex;justify-content:center;font-family:sans-serif}</style><script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';mermaid.initialize({startOnLoad:true,theme:'dark'});</script></head><body><pre class="mermaid">${escaped}</pre></body></html>`;
+  return `<!doctype html><html><head><style>body{margin:0;padding:12px;background:#050505;color:#e5e5e5;display:flex;justify-content:center;font-family:sans-serif}</style><script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';mermaid.initialize({startOnLoad:true,theme:'dark'});</script></head><body><pre class="mermaid">${escaped}</pre></body></html>`;
+}
+
+function buildSvgHtml(svg: string): string {
+  return `<!doctype html><html><head><style>html,body{margin:0;padding:12px;background:#050505;display:flex;align-items:center;justify-content:center;min-height:100%;box-sizing:border-box}svg{max-width:100%;height:auto}</style></head><body>${svg}</body></html>`;
+}
+
+function buildHtmlPreview(code: string): string {
+  if (/<!doctype|<html[\s>]/i.test(code)) return code;
+  return `<!doctype html><html><head><style>html,body{margin:0;padding:14px;background:#050505;color:#e5e5e5;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;box-sizing:border-box}*{box-sizing:border-box}</style></head><body>${code}</body></html>`;
 }
 
 function CodeBlock({ className, children }: { className?: string; children: ReactNode }) {
@@ -23,8 +35,12 @@ function CodeBlock({ className, children }: { className?: string; children: Reac
   const [showRaw, setShowRaw] = useState(false);
   const langMatch = /language-([\w-]+)/.exec(className || "");
   const lang = langMatch ? langMatch[1] : "code";
+  const langLower = lang.toLowerCase();
   const text = extractText(children).replace(/\n$/, "");
-  const isMermaid = lang.toLowerCase() === "mermaid";
+  const isMermaid = langLower === "mermaid";
+  const isSvg = langLower === "svg";
+  const isHtmlPreview = langLower === "html-preview" || langLower === "widget" || langLower === "chart";
+  const isPreviewable = isMermaid || isSvg || isHtmlPreview;
 
   function copy() {
     navigator.clipboard?.writeText(text);
@@ -37,12 +53,12 @@ function CodeBlock({ className, children }: { className?: string; children: Reac
       <div className="px-3 py-1.5 border-b border-[var(--border)] bg-[var(--card)] flex items-center justify-between text-xs">
         <span className="font-mono text-[var(--muted-foreground)]">{lang}</span>
         <div className="flex items-center gap-1.5">
-          {isMermaid && (
+          {isPreviewable && (
             <button
               onClick={() => setShowRaw((v) => !v)}
               className="px-2 py-0.5 rounded hover:bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] font-medium transition-colors"
             >
-              {showRaw ? "Diagram" : "Code"}
+              {showRaw ? (isMermaid ? "Diagram" : "Preview") : "Code"}
             </button>
           )}
           <button
@@ -54,7 +70,11 @@ function CodeBlock({ className, children }: { className?: string; children: Reac
         </div>
       </div>
       {isMermaid && !showRaw ? (
-        <iframe title="Mermaid Diagram" srcDoc={buildMermaidHtml(text)} sandbox="allow-scripts" className="w-full h-64 bg-[#0d0f13]" />
+        <iframe title="Mermaid Diagram" srcDoc={buildMermaidHtml(text)} sandbox="allow-scripts" className="w-full h-64 bg-[#050505]" />
+      ) : isSvg && !showRaw ? (
+        <iframe title="SVG Preview" srcDoc={buildSvgHtml(text)} sandbox="" className="w-full h-64 bg-[#050505]" />
+      ) : isHtmlPreview && !showRaw ? (
+        <iframe title="Interactive Widget" srcDoc={buildHtmlPreview(text)} sandbox="allow-scripts" className="w-full h-80 bg-[#050505]" />
       ) : (
         <pre className="p-3 overflow-x-auto text-xs font-mono leading-relaxed">
           <code className={className}>{children}</code>
@@ -83,11 +103,18 @@ export const MarkdownContent = memo(function MarkdownContent({ content }: { cont
   return (
     <div className="loom-md text-sm leading-relaxed">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeHighlight]}
+        remarkPlugins={[remarkGfm, remarkMath]}
+        rehypePlugins={[rehypeHighlight, rehypeKatex]}
         components={{
           pre({ children }) {
             return <>{children}</>;
+          },
+          table({ children }) {
+            return (
+              <div className="my-2.5 overflow-x-auto">
+                <table>{children}</table>
+              </div>
+            );
           },
           img({ src, alt }) {
             if (!src) return null;
