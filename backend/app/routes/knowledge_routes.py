@@ -1,6 +1,7 @@
 """Built-in Obsidian vault file browser and Hindsight memory explorer API routes."""
 
 from datetime import datetime, timezone
+import json
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -285,6 +286,66 @@ async def list_hindsight_banks(user: dict = Depends(auth.get_current_user)):
     return {"online": True, "banks": _normalize_banks(data)}
 
 
+def _normalize_memory_item(raw: Any, idx: int) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        return {
+            "id": f"mem-{idx}",
+            "text": str(raw),
+            "fact_type": "fact",
+            "state": "",
+            "context": "",
+            "entities": [],
+            "occurred_at": "",
+        }
+    text_val = raw.get("text")
+    if text_val is None:
+        text_val = raw.get("content")
+    text = text_val if isinstance(text_val, str) else ("" if text_val is None else str(text_val))
+
+    ctx_val = raw.get("context")
+    if ctx_val is None:
+        context = ""
+    elif isinstance(ctx_val, str):
+        context = ctx_val
+    else:
+        try:
+            context = json.dumps(ctx_val, ensure_ascii=False)
+        except Exception:
+            context = str(ctx_val)
+
+    ents_raw = raw.get("entities")
+    entities: list[str] = []
+    if isinstance(ents_raw, str):
+        entities = [e.strip() for e in ents_raw.split(",") if e.strip()]
+    elif isinstance(ents_raw, list):
+        for e in ents_raw:
+            if isinstance(e, str):
+                s = e.strip()
+                if s:
+                    entities.append(s)
+            elif isinstance(e, dict):
+                s = str(e.get("name") or e.get("text") or e.get("canonical_name") or "").strip()
+                if s:
+                    entities.append(s)
+
+    return {
+        "id": str(raw.get("id") or raw.get("memory_id") or f"mem-{idx}"),
+        "text": text,
+        "fact_type": str(raw.get("fact_type") or raw.get("type") or "fact"),
+        "state": str(raw.get("state") or ""),
+        "context": context,
+        "entities": entities,
+        "occurred_at": str(
+            raw.get("occurred_at")
+            or raw.get("mentioned_at")
+            or raw.get("created_at")
+            or raw.get("updated_at")
+            or raw.get("edited_at")
+            or ""
+        ),
+    }
+
+
 @router.get("/hindsight/memories")
 async def list_hindsight_memories(
     bank: str = Query(default="personal"),
@@ -311,15 +372,16 @@ async def list_hindsight_memories(
         raise HTTPException(status_code=502, detail=f"Failed to list Hindsight memories: {exc}")
 
     if isinstance(data, list):
-        items = data
+        raw_items = data
         total = len(data)
     elif isinstance(data, dict):
-        items = data.get("items") or data.get("memories") or []
+        raw_items = data.get("items") or data.get("memories") or []
         total = data.get("total")
     else:
-        items = []
+        raw_items = []
         total = 0
 
+    items = [_normalize_memory_item(m, i) for i, m in enumerate(raw_items)] if isinstance(raw_items, list) else []
     return {"bank": bank, "items": items, "total": total}
 
 
@@ -343,12 +405,13 @@ async def recall_hindsight_memories(
         raise HTTPException(status_code=502, detail=f"Failed to recall Hindsight memories: {exc}")
 
     if isinstance(data, list):
-        items = data
+        raw_items = data
     elif isinstance(data, dict):
-        items = data.get("results") or data.get("memories") or data.get("items") or []
+        raw_items = data.get("results") or data.get("memories") or data.get("items") or []
     else:
-        items = []
+        raw_items = []
 
+    items = [_normalize_memory_item(m, i) for i, m in enumerate(raw_items)] if isinstance(raw_items, list) else []
     return {"bank": payload.bank, "query": query, "items": items}
 
 

@@ -16,8 +16,9 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
 }
 
-function formatShortDate(iso?: string): string {
-  if (!iso) return "";
+function formatShortDate(val?: unknown): string {
+  if (!val) return "";
+  const iso = String(val);
   try {
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
@@ -164,7 +165,7 @@ export function KnowledgeModal({ tab, onChangeTab, onClose, onToast }: Props) {
       setHsError("");
       try {
         const res = await api.listHindsightMemories({ bank, q, type, limit: hsLimit, offset });
-        const incoming = res.items || [];
+        const incoming = Array.isArray(res.items) ? res.items : [];
         setHsItems((prev) => (append ? [...prev, ...incoming] : incoming));
         setHsTotal(res.total);
         setHsOffset(offset);
@@ -188,8 +189,9 @@ export function KnowledgeModal({ tab, onChangeTab, onClose, onToast }: Props) {
     setHsError("");
     try {
       const res = await api.recallHindsight(bank, q);
-      setHsItems(res.items || []);
-      setHsTotal((res.items || []).length);
+      const incoming = Array.isArray(res.items) ? res.items : [];
+      setHsItems(incoming);
+      setHsTotal(incoming.length);
       setHsOffset(0);
     } catch (err: any) {
       setHsError(err.message || "Recall failed");
@@ -699,8 +701,10 @@ export function KnowledgeModal({ tab, onChangeTab, onClose, onToast }: Props) {
               )}
 
               {hsItems.map((m, idx) => {
-                const text = m.text || m.content || "";
-                const kind = (m.fact_type || m.type || "fact").toLowerCase();
+                const rawText = m.text ?? m.content ?? "";
+                const text = typeof rawText === "string" ? rawText : String(rawText);
+                const rawKind = m.fact_type || m.type || "fact";
+                const kind = (typeof rawKind === "string" ? rawKind : String(rawKind)).toLowerCase();
                 const badgeClass =
                   kind === "experience"
                     ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-300"
@@ -708,14 +712,32 @@ export function KnowledgeModal({ tab, onChangeTab, onClose, onToast }: Props) {
                     ? "border-violet-500/40 bg-violet-500/10 text-violet-300"
                     : "border-amber-500/40 bg-amber-500/10 text-amber-300";
                 const when = m.occurred_at || m.created_at || m.updated_at || m.edited_at;
-                const entities = (m.entities || [])
-                  .map((e) => (typeof e === "string" ? e : e?.name || e?.text || ""))
-                  .filter(Boolean);
-                const id = m.id || `mem-${idx}`;
+                const contextStr =
+                  typeof m.context === "string"
+                    ? m.context
+                    : m.context != null
+                    ? JSON.stringify(m.context)
+                    : "";
+                const rawEntities: unknown = m.entities;
+                const entitiesList: string[] = Array.isArray(rawEntities)
+                  ? rawEntities
+                      .map((e: unknown) =>
+                        typeof e === "string"
+                          ? e.trim()
+                          : e && typeof e === "object"
+                          ? String((e as { name?: unknown; text?: unknown }).name || (e as { text?: unknown }).text || "").trim()
+                          : ""
+                      )
+                      .filter(Boolean)
+                  : typeof rawEntities === "string"
+                  ? rawEntities.split(",").map((e) => e.trim()).filter(Boolean)
+                  : [];
+                const entities = Array.from(new Set(entitiesList));
+                const id = m.id ? String(m.id) : `mem-${idx}`;
 
                 return (
                   <div
-                    key={id}
+                    key={`${id}-${idx}`}
                     className="p-3 border border-[#1f1f1f] bg-[#070707] hover:border-[#2a2a2a] transition-colors space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2 text-[10px]">
@@ -765,11 +787,11 @@ export function KnowledgeModal({ tab, onChangeTab, onClose, onToast }: Props) {
                       {text}
                     </div>
 
-                    {(m.context || entities.length > 0) && (
+                    {(contextStr || entities.length > 0) && (
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px]">
-                        {m.context && (
+                        {contextStr && (
                           <span className="px-1.5 py-0.5 border border-[#1f1f1f] text-[#737373] truncate max-w-xs">
-                            {m.context}
+                            {contextStr}
                           </span>
                         )}
                         {entities.slice(0, 6).map((ent) => (
