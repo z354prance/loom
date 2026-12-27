@@ -122,7 +122,6 @@ export interface AppSettings {
   hermes_api_key_masked: string;
   hermes_url: string;
   hermes_default_model: string;
-  hindsight_url: string;
   hindsight_api_url?: string;
   obsidian_url: string;
   obsidian_vault_path?: string;

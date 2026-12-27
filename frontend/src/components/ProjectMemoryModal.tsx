@@ -67,7 +67,7 @@ export function ProjectMemoryModal({ project, onSave, onClose }: Props) {
           autoFocus
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder={`# Project Context\n- Key facts, goals, and constraints shared across chats\n- File paths (e.g. /vault/budget.md)\n- Decisions already made`}
+          placeholder={`# Project Context\n- Key facts, goals, and constraints shared across chats\n- File paths (e.g. /Users/jerrybrewer/Obsidian/vault/budget.md)\n- Decisions already made`}
           className="flex-1 min-h-[260px] w-full bg-[#000000] text-xs text-[#e5e5e5] placeholder-[#404040] p-4 focus:outline-none resize-none leading-relaxed"
         />
 

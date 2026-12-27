@@ -415,13 +415,7 @@ export function KnowledgeModal({ tab, onChangeTab, onClose, onToast }: Props) {
                   return (
                     <button
                       key={f.path}
-                      onClick={() => {
-                        if (f.ext === ".md" || f.ext === ".txt" || f.ext === ".csv" || f.ext === ".json" || f.ext === ".yaml" || f.ext === ".yml" || f.ext === ".log") {
-                          openNote(f.path, "preview");
-                        } else {
-                          onToast(`Binary file (${f.ext}) — open in Obsidian app`);
-                        }
-                      }}
+                      onClick={() => openNote(f.path, "preview")}
                       className={`w-full text-left px-3 py-2 border-b border-[#141414] transition-colors ${
                         selected
                           ? "bg-violet-500/10 border-l-2 border-l-violet-400 text-white"

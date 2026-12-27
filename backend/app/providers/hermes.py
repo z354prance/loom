@@ -7,11 +7,12 @@ from typing import Any
 
 import httpx
 
+from ..config import DEFAULT_HERMES_URL
 from ..db import get_all_settings
 
 
 def _base_url(settings: dict[str, Any]) -> str:
-    return (settings.get("hermes_url") or "http://10.0.0.90:8642/v1").rstrip("/")
+    return (settings.get("hermes_url") or DEFAULT_HERMES_URL).rstrip("/")
 
 
 def _headers(api_key: str, session_id: str | None = None) -> dict[str, str]:

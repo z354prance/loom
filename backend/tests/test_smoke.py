@@ -79,7 +79,7 @@ class ThinLoomSmokeTests(unittest.TestCase):
         r = self.client.put(
             "/api/settings",
             json={
-                "hermes_url": "http://10.0.0.90:8642/v1",
+                "hermes_url": "http://127.0.0.1:8642/v1",
                 "hermes_api_key": "hermes-secret-key-1234567890",
                 "openrouter_api_key": "sk-or-v1-testkey-1234567890",
             },
@@ -89,7 +89,7 @@ class ThinLoomSmokeTests(unittest.TestCase):
         r = self.client.get("/api/settings")
         self.assertEqual(r.status_code, 200)
         s = r.json()
-        self.assertEqual(s["hermes_url"], "http://10.0.0.90:8642/v1")
+        self.assertEqual(s["hermes_url"], "http://127.0.0.1:8642/v1")
         self.assertIn("••••", s["hermes_api_key_masked"])
         self.assertIn("••••", s["openrouter_api_key_masked"])
 
@@ -105,7 +105,7 @@ class ThinLoomSmokeTests(unittest.TestCase):
             patch("app.providers.openrouter.fetch_credits", new=AsyncMock(return_value={"configured": True, "remaining_usd": 12.34, "total_usage": 1.0})),
             patch("app.providers.openrouter.fetch_key_usage", new=AsyncMock(return_value={"configured": True, "usage": 1.0, "usage_daily": 0.05})),
             patch("app.providers.hermes.check_health", new=AsyncMock(return_value={"online": True, "latency_ms": 12, "models": ["deepseek/deepseek-v4-pro"], "default_model": "deepseek/deepseek-v4-pro"})),
-            patch("app.providers.local_m4.check_health", new=AsyncMock(return_value={"online": True, "latency_ms": 8, "model": "qwen3.5:9b"})),
+            patch("app.providers.local_m4.check_health", new=AsyncMock(return_value={"online": True, "latency_ms": 8, "model": "Qwen3.5-9B-8bit"})),
         ):
             r = self.client.get("/api/status")
         self.assertEqual(r.status_code, 200)
@@ -125,11 +125,11 @@ class ThinLoomSmokeTests(unittest.TestCase):
 
         r = self.client.put(f"/api/tasks/{task_id}/preview", json={"port": 5173})
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json()["preview_url"], "http://10.0.0.90:5173")
+        self.assertEqual(r.json()["preview_url"], "http://127.0.0.1:5173")
 
-        r = self.client.put(f"/api/tasks/{task_id}/preview", json={"url": "http://10.0.0.99:3000"})
+        r = self.client.put(f"/api/tasks/{task_id}/preview", json={"url": "http://127.0.0.1:3000"})
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json()["preview_url"], "http://10.0.0.99:3000")
+        self.assertEqual(r.json()["preview_url"], "http://127.0.0.1:3000")
 
         r = self.client.delete(f"/api/tasks/{task_id}/preview")
         self.assertEqual(r.status_code, 200)
@@ -183,15 +183,17 @@ class ThinLoomSmokeTests(unittest.TestCase):
             (vault / ".obsidian").mkdir()
             (vault / ".obsidian" / "app.json").write_text("{}", encoding="utf-8")
             (vault / "hello.md").write_text("# Hello Vault\nTest note.", encoding="utf-8")
+            (vault / "doc.pdf").write_bytes(b"%PDF-1.4")
 
             r = self.client.put("/api/settings", json={"obsidian_vault_path": str(vault)})
             self.assertEqual(r.status_code, 200)
 
-            # List ignores hidden .obsidian directory
+            # List ignores hidden .obsidian directory and binary .pdf files
             r = self.client.get("/api/obsidian/files")
             self.assertEqual(r.status_code, 200)
             paths = [f["path"] for f in r.json()["files"]]
             self.assertIn("hello.md", paths)
+            self.assertNotIn("doc.pdf", paths)
             self.assertFalse(any(p.startswith(".obsidian") for p in paths))
 
             # Read & write note

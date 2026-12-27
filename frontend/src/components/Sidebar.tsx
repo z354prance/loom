@@ -7,8 +7,6 @@ interface Props {
   projects: Project[];
   activeTaskId: string | null;
   status: SystemStatus | null;
-  hindsightUrl: string;
-  obsidianUrl: string;
   onSelectTask: (id: string) => void;
   onNewTask: (projectId?: string | null) => void;
   onRenameTask: (id: string, title: string) => void;
@@ -28,8 +26,6 @@ export function Sidebar({
   projects,
   activeTaskId,
   status,
-  hindsightUrl: _hindsightUrl,
-  obsidianUrl: _obsidianUrl,
   onSelectTask,
   onNewTask,
   onRenameTask,

@@ -13,7 +13,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from .. import auth
-from ..config import MEDIA_DIR, PROJECTS_DIR, WORKSPACES_DIR
+from ..config import DEFAULT_HERMES_URL, MEDIA_DIR, PROJECTS_DIR, WORKSPACES_DIR
 from ..db import get_all_settings, get_db
 from ..services import agent, run_manager
 from ..tools import workspace
@@ -82,10 +82,10 @@ def _derive_preview_url(payload: PreviewPayload) -> str:
         raise HTTPException(status_code=400, detail="Provide a valid preview URL or port (1-65535)")
 
     settings = get_all_settings()
-    hermes_url = (settings.get("hermes_url") or "http://10.0.0.90:8642/v1").strip()
+    hermes_url = (settings.get("hermes_url") or DEFAULT_HERMES_URL).strip()
     parsed = urlparse(hermes_url if "://" in hermes_url else f"http://{hermes_url}")
     scheme = parsed.scheme if parsed.scheme in ("http", "https") else "http"
-    host = parsed.hostname or "10.0.0.90"
+    host = parsed.hostname or "127.0.0.1"
     return f"{scheme}://{host}:{int(payload.port)}"
 
 

@@ -16,22 +16,8 @@ from ..db import get_all_settings
 
 router = APIRouter(prefix="/api", tags=["knowledge"])
 
-READABLE_EXTS = {
-    ".md",
-    ".txt",
-    ".csv",
-    ".json",
-    ".yaml",
-    ".yml",
-    ".log",
-    ".pdf",
-    ".png",
-    ".jpg",
-    ".jpeg",
-    ".webp",
-}
-
 EDITABLE_EXTS = {".md", ".txt", ".csv", ".json", ".yaml", ".yml"}
+READABLE_EXTS = EDITABLE_EXTS | {".log"}
 SEARCHABLE_MAX_BYTES = 256_000
 READ_MAX_BYTES = 1_048_576
 

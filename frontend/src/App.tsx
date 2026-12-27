@@ -42,8 +42,6 @@ export default function App() {
   const [canvasOpen, setCanvasOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
-  const [hindsightUrl, setHindsightUrl] = useState("http://10.0.0.7:8888");
-  const [obsidianUrl, setObsidianUrl] = useState("obsidian://open?vault=vault");
   const [knowledgeTab, setKnowledgeTab] = useState<"obsidian" | "hindsight" | null>(null);
   const [softCap, setSoftCap] = useState<number>(0.5);
   const [dismissedCaps, setDismissedCaps] = useState<Record<string, boolean>>({});
@@ -271,8 +269,6 @@ export default function App() {
     ]);
     if (cfg) {
       if (typeof cfg.soft_task_cap_usd === "number") setSoftCap(cfg.soft_task_cap_usd);
-      if (cfg.hindsight_url) setHindsightUrl(cfg.hindsight_url);
-      if (cfg.obsidian_url) setObsidianUrl(cfg.obsidian_url);
     }
     setProjects(projs);
     const activeList = taskList.filter((t) => !t.archived);
@@ -654,8 +650,6 @@ export default function App() {
           projects={projects}
           activeTaskId={activeTaskId}
           status={status}
-          hindsightUrl={hindsightUrl}
-          obsidianUrl={obsidianUrl}
           onSelectTask={(id) => {
             setActiveTaskId(id);
             loadTaskDetail(id);
@@ -787,10 +781,6 @@ export default function App() {
         onToast={showToast}
         onRefreshStatus={refreshStatus}
         onCapChanged={setSoftCap}
-        onLinksChanged={({ hindsightUrl: h, obsidianUrl: o }) => {
-          if (h) setHindsightUrl(h);
-          if (o) setObsidianUrl(o);
-        }}
         onLogout={async () => {
           await api.logout();
           setSettingsOpen(false);

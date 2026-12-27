@@ -17,19 +17,18 @@ HERMES_DATA_DIR = Path(os.getenv("LOOM_HERMES_DATA_DIR", "/hermes-data"))
 DEFAULT_HERMES_URL = os.getenv("LOOM_HERMES_URL", "http://127.0.0.1:8642/v1")
 DEFAULT_HERMES_API_KEY = os.getenv("LOOM_HERMES_API_KEY", "")
 DEFAULT_HERMES_MODEL = os.getenv("LOOM_HERMES_MODEL", "")
-DEFAULT_HINDSIGHT_URL = os.getenv("LOOM_HINDSIGHT_URL", "http://10.0.0.7:8888")
 DEFAULT_HINDSIGHT_API_URL = os.getenv("LOOM_HINDSIGHT_API_URL", "http://127.0.0.1:8888")
 DEFAULT_OBSIDIAN_URL = os.getenv("LOOM_OBSIDIAN_URL", "obsidian://open?vault=vault")
 
-DEFAULT_OLLAMA_URL = os.getenv("LOOM_OLLAMA_URL", "http://10.0.0.7:11434/v1")
+DEFAULT_OLLAMA_URL = os.getenv("LOOM_OLLAMA_URL", "http://127.0.0.1:8000/v1")
 DEFAULT_OPENROUTER_KEY = os.getenv("LOOM_OPENROUTER_API_KEY", "")
-DEFAULT_LOCAL_MODEL = os.getenv("LOOM_LOCAL_MODEL", "qwen3.5:9b")
+DEFAULT_LOCAL_MODEL = os.getenv("LOOM_LOCAL_MODEL", "Qwen3.5-9B-8bit")
 DEFAULT_AUTO_COMPACT_TOKENS = int(os.getenv("LOOM_AUTO_COMPACT_TOKENS", "8000"))
 
 _mac_vault = Path.home() / "Obsidian" / "vault"
 DEFAULT_OBSIDIAN_VAULT_PATH = os.getenv(
     "LOOM_OBSIDIAN_VAULT_PATH",
-    str(_mac_vault) if _mac_vault.exists() else "/vault",
+    str(_mac_vault) if _mac_vault.exists() else "/Users/jerrybrewer/Obsidian/vault",
 )
 
 SESSION_COOKIE_NAME = "loom_session"
@@ -40,15 +39,14 @@ DEFAULT_SNIPPETS = [
     {"command": "summarize", "label": "Crisp Summary", "prompt": "Summarize the key points, decisions, and action items in bullet form:"},
     {"command": "fix", "label": "Debug & Fix", "prompt": "Diagnose the root cause of this error and provide the cleanest minimal fix:"},
     {"command": "explain", "label": "Plain English", "prompt": "Explain how this works step-by-step in plain English:"},
-    {"command": "vault", "label": "Save to Obsidian", "prompt": "Write a clean structured Markdown summary to /vault/ with:"},
+    {"command": "vault", "label": "Save to Obsidian", "prompt": f"Write a clean structured Markdown summary to {DEFAULT_OBSIDIAN_VAULT_PATH.rstrip('/')}/ with:"},
 ]
 
 DEFAULT_SETTINGS = {
     "openrouter_api_key": DEFAULT_OPENROUTER_KEY,
     "hermes_url": DEFAULT_HERMES_URL,
     "hermes_api_key": DEFAULT_HERMES_API_KEY,
-    "hermes_default_model": DEFAULT_HERMES_MODEL,
-    "hindsight_url": DEFAULT_HINDSIGHT_URL,
+    **({"hermes_default_model": DEFAULT_HERMES_MODEL} if DEFAULT_HERMES_MODEL else {}),
     "hindsight_api_url": DEFAULT_HINDSIGHT_API_URL,
     "obsidian_url": DEFAULT_OBSIDIAN_URL,
     "local_url": DEFAULT_OLLAMA_URL,

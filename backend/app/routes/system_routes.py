@@ -16,7 +16,7 @@ from ..config import (
     DEFAULT_AUTO_COMPACT_TOKENS,
     DEFAULT_HERMES_URL,
     DEFAULT_HINDSIGHT_API_URL,
-    DEFAULT_HINDSIGHT_URL,
+    DEFAULT_LOCAL_MODEL,
     DEFAULT_OBSIDIAN_URL,
     DEFAULT_OBSIDIAN_VAULT_PATH,
     DEFAULT_OLLAMA_URL,
@@ -33,7 +33,6 @@ class SettingsPatch(BaseModel):
     hermes_url: str | None = None
     hermes_api_key: str | None = None
     hermes_default_model: str | None = None
-    hindsight_url: str | None = None
     hindsight_api_url: str | None = None
     obsidian_url: str | None = None
     local_url: str | None = None
@@ -142,11 +141,10 @@ def read_settings(user: dict = Depends(auth.get_current_user)):
         "hermes_api_key_masked": _mask_key(h_key),
         "hermes_url": s.get("hermes_url", DEFAULT_HERMES_URL),
         "hermes_default_model": s.get("hermes_default_model", ""),
-        "hindsight_url": s.get("hindsight_url", DEFAULT_HINDSIGHT_URL),
         "hindsight_api_url": s.get("hindsight_api_url", DEFAULT_HINDSIGHT_API_URL),
         "obsidian_url": s.get("obsidian_url", DEFAULT_OBSIDIAN_URL),
         "local_url": s.get("local_url", DEFAULT_OLLAMA_URL),
-        "local_model": s.get("local_model", "qwen3.5:9b"),
+        "local_model": s.get("local_model", DEFAULT_LOCAL_MODEL),
         "soft_task_cap_usd": s.get("soft_task_cap_usd", 0.50),
         "auto_compact_tokens": s.get("auto_compact_tokens", DEFAULT_AUTO_COMPACT_TOKENS),
         "obsidian_vault_path": s.get("obsidian_vault_path", DEFAULT_OBSIDIAN_VAULT_PATH),
@@ -303,12 +301,11 @@ def export_backup(user: dict = Depends(auth.get_current_user)):
         "settings": {
             "hermes_url": settings.get("hermes_url", DEFAULT_HERMES_URL),
             "hermes_default_model": settings.get("hermes_default_model", ""),
-            "hindsight_url": settings.get("hindsight_url", DEFAULT_HINDSIGHT_URL),
             "hindsight_api_url": settings.get("hindsight_api_url", DEFAULT_HINDSIGHT_API_URL),
             "obsidian_url": settings.get("obsidian_url", DEFAULT_OBSIDIAN_URL),
             "obsidian_vault_path": settings.get("obsidian_vault_path", DEFAULT_OBSIDIAN_VAULT_PATH),
             "local_url": settings.get("local_url", DEFAULT_OLLAMA_URL),
-            "local_model": settings.get("local_model", "qwen3.5:9b"),
+            "local_model": settings.get("local_model", DEFAULT_LOCAL_MODEL),
             "soft_task_cap_usd": settings.get("soft_task_cap_usd", 0.5),
             "webhook_url": settings.get("webhook_url", ""),
         },
@@ -324,7 +321,6 @@ def import_backup(payload: BackupImportPayload, user: dict = Depends(auth.get_cu
         allowed = (
             "hermes_url",
             "hermes_default_model",
-            "hindsight_url",
             "hindsight_api_url",
             "obsidian_url",
             "obsidian_vault_path",

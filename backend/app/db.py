@@ -100,20 +100,6 @@ def init_db() -> None:
                 FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
             );
 
-            CREATE TABLE IF NOT EXISTS memories (
-                id TEXT PRIMARY KEY,
-                user_id TEXT NOT NULL,
-                project_id TEXT,
-                category TEXT NOT NULL DEFAULT 'fact',
-                content TEXT NOT NULL,
-                embedding_json TEXT NOT NULL DEFAULT '[]',
-                confidence REAL NOT NULL DEFAULT 0.85,
-                use_count INTEGER NOT NULL DEFAULT 1,
-                last_used_at TEXT NOT NULL,
-                created_at TEXT NOT NULL,
-                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-            );
-
             CREATE TABLE IF NOT EXISTS cost_ledger (
                 id TEXT PRIMARY KEY,
                 user_id TEXT NOT NULL,
@@ -140,11 +126,64 @@ def init_db() -> None:
             );
             """
         )
+        conn.execute("DROP TABLE IF EXISTS memories")
         for k, v in DEFAULT_SETTINGS.items():
             conn.execute(
                 "INSERT OR IGNORE INTO settings (key, value_json) VALUES (?, ?)",
                 (k, json.dumps(v)),
             )
+        # Idempotent one-time cleanup of stale Unraid-era settings rows
+        conn.execute("DELETE FROM settings WHERE key = 'hindsight_url'")
+        conn.execute(
+            "DELETE FROM settings WHERE key = 'obsidian_url' AND value_json = ?",
+            (json.dumps("http://10.0.0.91:3000"),),
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO settings (key, value_json) VALUES ('obsidian_url', ?)",
+            (json.dumps(DEFAULT_SETTINGS["obsidian_url"]),),
+        )
+        conn.execute(
+            "DELETE FROM settings WHERE key = 'hermes_default_model' AND value_json = ?",
+            (json.dumps(""),),
+        )
+        conn.execute(
+            "UPDATE settings SET value_json = ? WHERE key = 'hermes_url' AND value_json = ?",
+            (json.dumps(DEFAULT_SETTINGS["hermes_url"]), json.dumps("http://10.0.0.90:8642/v1")),
+        )
+        conn.execute(
+            "UPDATE settings SET value_json = ? WHERE key = 'local_url' AND value_json = ?",
+            (json.dumps(DEFAULT_SETTINGS["local_url"]), json.dumps("http://10.0.0.7:11434/v1")),
+        )
+        conn.execute(
+            "UPDATE settings SET value_json = ? WHERE key = 'local_model' AND value_json = ?",
+            (json.dumps(DEFAULT_SETTINGS["local_model"]), json.dumps("qwen3.5:9b")),
+        )
+        conn.execute(
+            "UPDATE settings SET value_json = ? WHERE key = 'obsidian_vault_path' AND value_json = ?",
+            (json.dumps(DEFAULT_SETTINGS["obsidian_vault_path"]), json.dumps("/vault")),
+        )
+        conn.execute(
+            "UPDATE settings SET value_json = ? WHERE key = 'soft_task_cap_usd' AND value_json IN ('99.0', '99')",
+            (json.dumps(0.50),),
+        )
+        snip_row = conn.execute("SELECT value_json FROM settings WHERE key = 'snippets'").fetchone()
+        if snip_row and snip_row["value_json"]:
+            try:
+                snips = json.loads(snip_row["value_json"])
+                if isinstance(snips, list):
+                    vault_prefix = f"{str(DEFAULT_SETTINGS['obsidian_vault_path']).rstrip('/')}/"
+                    changed = False
+                    for item in snips:
+                        if isinstance(item, dict) and isinstance(item.get("prompt"), str) and "/vault/" in item["prompt"]:
+                            item["prompt"] = item["prompt"].replace("/vault/", vault_prefix)
+                            changed = True
+                    if changed:
+                        conn.execute(
+                            "UPDATE settings SET value_json = ? WHERE key = 'snippets'",
+                            (json.dumps(snips),),
+                        )
+            except Exception:
+                pass
         try:
             conn.execute("ALTER TABLE tasks ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
         except sqlite3.OperationalError:

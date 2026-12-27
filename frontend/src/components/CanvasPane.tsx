@@ -187,7 +187,7 @@ export function CanvasPane({ open, taskId, canvasJson, previewUrl, onPreviewChan
                   type="text"
                   value={previewInput}
                   onChange={(e) => setPreviewInput(e.target.value)}
-                  placeholder="Port (e.g. 5173) or http://10.0.0.90:5173"
+                  placeholder="Port (e.g. 5173) or http://127.0.0.1:5173"
                   className="flex-1 px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-mono focus:outline-none focus:border-[var(--primary)]"
                 />
                 <button
