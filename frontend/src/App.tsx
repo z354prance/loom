@@ -6,6 +6,7 @@ import { ChatStream, inferMessageMood } from "./components/ChatStream";
 import { CommandPalette, type CommandItem } from "./components/CommandPalette";
 import { Composer } from "./components/Composer";
 import type { MascotMood } from "./components/HermesMascot";
+import { KnowledgeModal } from "./components/KnowledgeModal";
 import { ProjectMemoryModal } from "./components/ProjectMemoryModal";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
@@ -41,8 +42,9 @@ export default function App() {
   const [canvasOpen, setCanvasOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
-  const [hindsightUrl, setHindsightUrl] = useState("http://10.0.0.92:9999");
-  const [obsidianUrl, setObsidianUrl] = useState("http://10.0.0.91:3000");
+  const [hindsightUrl, setHindsightUrl] = useState("http://10.0.0.7:8888");
+  const [obsidianUrl, setObsidianUrl] = useState("obsidian://open?vault=vault");
+  const [knowledgeTab, setKnowledgeTab] = useState<"obsidian" | "hindsight" | null>(null);
   const [softCap, setSoftCap] = useState<number>(0.5);
   const [dismissedCaps, setDismissedCaps] = useState<Record<string, boolean>>({});
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -621,6 +623,8 @@ export default function App() {
           }
         ]
       : []),
+    { label: "Open Obsidian Vault", hint: "Vault", run: () => setKnowledgeTab("obsidian") },
+    { label: "Open Hindsight Memories", hint: "Memory", run: () => setKnowledgeTab("hindsight") },
     { label: "Toggle Live Preview Pane", hint: "Preview", run: () => setCanvasOpen((v) => !v) },
     { label: "Export Chat to Markdown (.md)", hint: "Export", run: exportMarkdown },
     { label: "Open Spend & Cache Savings", hint: "Analytics", run: () => { setSettingsTab("analytics"); setSettingsOpen(true); } },
@@ -683,6 +687,10 @@ export default function App() {
             showToast("Project deleted");
           }}
           onOpenProjectMemory={(p) => setMemoryProject(p)}
+          onOpenKnowledge={(tab) => {
+            setKnowledgeTab(tab);
+            if (window.innerWidth < 768) setSidebarOpen(false);
+          }}
           onClose={() => setSidebarOpen(false)}
         />
 
@@ -812,6 +820,13 @@ export default function App() {
           showToast("Project memory saved");
         }}
         onClose={() => setMemoryProject(null)}
+      />
+
+      <KnowledgeModal
+        tab={knowledgeTab}
+        onChangeTab={setKnowledgeTab}
+        onClose={() => setKnowledgeTab(null)}
+        onToast={showToast}
       />
 
       <div className="fixed top-12 right-4 z-50 space-y-2 pointer-events-none">

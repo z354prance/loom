@@ -31,12 +31,14 @@ export function SettingsModal({
 }: Props) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [settings, setSettings] = useState<AppSettings | null>(null);
-  const [hermesUrl, setHermesUrl] = useState("http://10.0.0.90:8642/v1");
+  const [hermesUrl, setHermesUrl] = useState("http://127.0.0.1:8642/v1");
   const [hermesApiKey, setHermesApiKey] = useState("");
   const [hermesDefaultModel, setHermesDefaultModel] = useState("");
   const [openrouterKey, setOpenrouterKey] = useState("");
-  const [hindsightUrl, setHindsightUrl] = useState("http://10.0.0.92:9999");
-  const [obsidianUrl, setObsidianUrl] = useState("http://10.0.0.91:3000");
+  const [hindsightUrl, setHindsightUrl] = useState("http://10.0.0.7:8888");
+  const [hindsightApiUrl, setHindsightApiUrl] = useState("http://127.0.0.1:8888");
+  const [obsidianUrl, setObsidianUrl] = useState("obsidian://open?vault=vault");
+  const [obsidianVaultPath, setObsidianVaultPath] = useState("~/Obsidian/vault");
   const [localUrl, setLocalUrl] = useState("http://10.0.0.7:11434/v1");
   const [localModel, setLocalModel] = useState("qwen3.5:9b");
   const [softCap, setSoftCap] = useState("0.50");
@@ -63,10 +65,12 @@ export function SettingsModal({
     if (!open) return;
     api.getSettings().then((s) => {
       setSettings(s);
-      setHermesUrl(s.hermes_url || "http://10.0.0.90:8642/v1");
+      setHermesUrl(s.hermes_url || "http://127.0.0.1:8642/v1");
       setHermesDefaultModel(s.hermes_default_model || "");
-      setHindsightUrl(s.hindsight_url || "http://10.0.0.92:9999");
-      setObsidianUrl(s.obsidian_url || "http://10.0.0.91:3000");
+      setHindsightUrl(s.hindsight_url || "http://10.0.0.7:8888");
+      setHindsightApiUrl(s.hindsight_api_url || "http://127.0.0.1:8888");
+      setObsidianUrl(s.obsidian_url || "obsidian://open?vault=vault");
+      setObsidianVaultPath(s.obsidian_vault_path || "~/Obsidian/vault");
       setLocalUrl(s.local_url || "http://10.0.0.7:11434/v1");
       setLocalModel(s.local_model || "qwen3.5:9b");
       setSoftCap(String(s.soft_task_cap_usd ?? 0.5));
@@ -102,7 +106,9 @@ export function SettingsModal({
         hermes_default_model: hermesDefaultModel.trim(),
         openrouter_api_key: openrouterKey.trim() || undefined,
         hindsight_url: hindsightUrl.trim(),
+        hindsight_api_url: hindsightApiUrl.trim(),
         obsidian_url: obsidianUrl.trim(),
+        obsidian_vault_path: obsidianVaultPath.trim(),
         local_url: localUrl.trim(),
         local_model: localModel.trim(),
         soft_task_cap_usd: capVal,
@@ -276,22 +282,45 @@ export function SettingsModal({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-1.5">
-                  <label className="font-semibold">Hindsight UI URL (Quick Link)</label>
+                  <label className="font-semibold">Hindsight API URL (Built-in Browser)</label>
                   <input
                     type="text"
-                    value={hindsightUrl}
-                    onChange={(e) => setHindsightUrl(e.target.value)}
-                    placeholder="http://10.0.0.92:9999"
+                    value={hindsightApiUrl}
+                    onChange={(e) => setHindsightApiUrl(e.target.value)}
+                    placeholder="http://127.0.0.1:8888"
                     className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-mono focus:outline-none focus:border-[var(--primary)]"
                   />
                 </div>
                 <div className="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-1.5">
-                  <label className="font-semibold">Obsidian UI URL (Quick Link)</label>
+                  <label className="font-semibold">Obsidian Vault Path (Built-in Browser)</label>
+                  <input
+                    type="text"
+                    value={obsidianVaultPath}
+                    onChange={(e) => setObsidianVaultPath(e.target.value)}
+                    placeholder="~/Obsidian/vault"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-mono focus:outline-none focus:border-[var(--primary)]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-1.5">
+                  <label className="font-semibold">Hindsight UI URL (Optional Link)</label>
+                  <input
+                    type="text"
+                    value={hindsightUrl}
+                    onChange={(e) => setHindsightUrl(e.target.value)}
+                    placeholder="http://10.0.0.7:8888"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-mono focus:outline-none focus:border-[var(--primary)]"
+                  />
+                </div>
+                <div className="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-1.5">
+                  <label className="font-semibold">Obsidian App URI (Optional Link)</label>
                   <input
                     type="text"
                     value={obsidianUrl}
                     onChange={(e) => setObsidianUrl(e.target.value)}
-                    placeholder="http://10.0.0.91:3000"
+                    placeholder="obsidian://open?vault=vault"
                     className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-mono focus:outline-none focus:border-[var(--primary)]"
                   />
                 </div>

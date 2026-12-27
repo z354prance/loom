@@ -1,7 +1,11 @@
 import type {
   AppSettings,
   Attachment,
+  HindsightBank,
+  HindsightMemoryItem,
   Message,
+  ObsidianFileContent,
+  ObsidianFileItem,
   Project,
   Snippet,
   SpendAnalytics,
@@ -199,5 +203,52 @@ export const api = {
   searchChats: (q: string) =>
     req<{ task_id: string; task_title: string; snippet: string; created_at: string }[]>(
       `/api/search?q=${encodeURIComponent(q)}`
+    ),
+
+  listObsidianFiles: (q = "") =>
+    req<{ vault_path: string; vault_name: string; exists: boolean; files: ObsidianFileItem[] }>(
+      `/api/obsidian/files${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ""}`
+    ),
+  readObsidianFile: (path: string) =>
+    req<ObsidianFileContent>(`/api/obsidian/file?path=${encodeURIComponent(path)}`),
+  saveObsidianFile: (path: string, content: string) =>
+    req<{ ok: boolean; path: string; size: number; modified_at: string }>("/api/obsidian/file", {
+      method: "PUT",
+      body: JSON.stringify({ path, content })
+    }),
+
+  listHindsightBanks: () =>
+    req<{ online: boolean; banks: HindsightBank[] }>("/api/hindsight/banks"),
+  listHindsightMemories: (params: {
+    bank: string;
+    q?: string;
+    type?: string;
+    limit?: number;
+    offset?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    qs.set("bank", params.bank || "personal");
+    if (params.q?.trim()) qs.set("q", params.q.trim());
+    if (params.type && params.type !== "all") qs.set("type", params.type);
+    if (params.limit != null) qs.set("limit", String(params.limit));
+    if (params.offset != null) qs.set("offset", String(params.offset));
+    return req<{ bank: string; items: HindsightMemoryItem[]; total: number | null }>(
+      `/api/hindsight/memories?${qs.toString()}`
+    );
+  },
+  recallHindsight: (bank: string, query: string) =>
+    req<{ bank: string; query: string; items: HindsightMemoryItem[] }>("/api/hindsight/recall", {
+      method: "POST",
+      body: JSON.stringify({ bank, query })
+    }),
+  retainHindsight: (bank: string, content: string, context = "loom-manual") =>
+    req<{ ok: boolean; bank: string; response: any }>("/api/hindsight/retain", {
+      method: "POST",
+      body: JSON.stringify({ bank, content, context })
+    }),
+  deleteHindsightMemory: (bank: string, memoryId: string) =>
+    req<{ ok: boolean; id: string }>(
+      `/api/hindsight/memories/${encodeURIComponent(memoryId)}?bank=${encodeURIComponent(bank)}`,
+      { method: "DELETE" }
     )
 };

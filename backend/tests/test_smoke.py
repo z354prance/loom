@@ -174,6 +174,56 @@ class ThinLoomSmokeTests(unittest.TestCase):
         self.assertEqual(self.client.delete(f"/api/projects/{proj_id}").status_code, 200)
         self.assertEqual(self.client.delete(f"/api/tasks/{task_id}").status_code, 200)
 
+    def test_obsidian_and_hindsight_routes(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp_vault:
+            vault = Path(tmp_vault)
+            (vault / ".obsidian").mkdir()
+            (vault / ".obsidian" / "app.json").write_text("{}", encoding="utf-8")
+            (vault / "hello.md").write_text("# Hello Vault\nTest note.", encoding="utf-8")
+
+            r = self.client.put("/api/settings", json={"obsidian_vault_path": str(vault)})
+            self.assertEqual(r.status_code, 200)
+
+            # List ignores hidden .obsidian directory
+            r = self.client.get("/api/obsidian/files")
+            self.assertEqual(r.status_code, 200)
+            paths = [f["path"] for f in r.json()["files"]]
+            self.assertIn("hello.md", paths)
+            self.assertFalse(any(p.startswith(".obsidian") for p in paths))
+
+            # Read & write note
+            r = self.client.get("/api/obsidian/file", params={"path": "hello.md"})
+            self.assertEqual(r.status_code, 200)
+            self.assertIn("Hello Vault", r.json()["content"])
+
+            r = self.client.put("/api/obsidian/file", json={"path": "notes/new.md", "content": "# New\nSaved!"})
+            self.assertEqual(r.status_code, 200)
+            self.assertTrue((vault / "notes" / "new.md").exists())
+
+            # Path traversal and hidden files rejected
+            self.assertEqual(self.client.get("/api/obsidian/file", params={"path": "../secret.md"}).status_code, 403)
+            self.assertEqual(self.client.get("/api/obsidian/file", params={"path": ".obsidian/app.json"}).status_code, 403)
+
+            # Hindsight banks proxy (mocked)
+            class _FakeResp:
+                status_code = 200
+                def raise_for_status(self): pass
+                def json(self): return {"banks": [{"bank_id": "personal", "name": "personal"}]}
+
+            class _FakeClient:
+                def __init__(self, *a, **kw): pass
+                async def __aenter__(self): return self
+                async def __aexit__(self, *a): return False
+                async def get(self, url, **kw): return _FakeResp()
+
+            with patch("app.routes.knowledge_routes.httpx.AsyncClient", _FakeClient):
+                r = self.client.get("/api/hindsight/banks")
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.json()["banks"][0]["id"], "personal")
+
 
 if __name__ == "__main__":
     unittest.main()

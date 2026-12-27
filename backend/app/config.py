@@ -14,11 +14,12 @@ BACKUPS_DIR = DATA_DIR / "backups"
 STATIC_DIR = Path(os.getenv("LOOM_STATIC_DIR", str(BASE_DIR / "frontend" / "dist")))
 HERMES_DATA_DIR = Path(os.getenv("LOOM_HERMES_DATA_DIR", "/hermes-data"))
 
-DEFAULT_HERMES_URL = os.getenv("LOOM_HERMES_URL", "http://10.0.0.90:8642/v1")
+DEFAULT_HERMES_URL = os.getenv("LOOM_HERMES_URL", "http://127.0.0.1:8642/v1")
 DEFAULT_HERMES_API_KEY = os.getenv("LOOM_HERMES_API_KEY", "")
 DEFAULT_HERMES_MODEL = os.getenv("LOOM_HERMES_MODEL", "")
-DEFAULT_HINDSIGHT_URL = os.getenv("LOOM_HINDSIGHT_URL", "http://10.0.0.92:9999")
-DEFAULT_OBSIDIAN_URL = os.getenv("LOOM_OBSIDIAN_URL", "http://10.0.0.91:3000")
+DEFAULT_HINDSIGHT_URL = os.getenv("LOOM_HINDSIGHT_URL", "http://10.0.0.7:8888")
+DEFAULT_HINDSIGHT_API_URL = os.getenv("LOOM_HINDSIGHT_API_URL", "http://127.0.0.1:8888")
+DEFAULT_OBSIDIAN_URL = os.getenv("LOOM_OBSIDIAN_URL", "obsidian://open?vault=vault")
 
 DEFAULT_OLLAMA_URL = os.getenv("LOOM_OLLAMA_URL", "http://10.0.0.7:11434/v1")
 DEFAULT_OPENROUTER_KEY = os.getenv("LOOM_OPENROUTER_API_KEY", "")
@@ -48,6 +49,7 @@ DEFAULT_SETTINGS = {
     "hermes_api_key": DEFAULT_HERMES_API_KEY,
     "hermes_default_model": DEFAULT_HERMES_MODEL,
     "hindsight_url": DEFAULT_HINDSIGHT_URL,
+    "hindsight_api_url": DEFAULT_HINDSIGHT_API_URL,
     "obsidian_url": DEFAULT_OBSIDIAN_URL,
     "local_url": DEFAULT_OLLAMA_URL,
     "local_model": DEFAULT_LOCAL_MODEL,

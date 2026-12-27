@@ -2,13 +2,25 @@
 
 import asyncio
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+import httpx
 from pydantic import BaseModel
 
 from .. import auth
-from ..config import BACKUPS_DIR, DEFAULT_AUTO_COMPACT_TOKENS, DEFAULT_OBSIDIAN_VAULT_PATH
+from ..config import (
+    BACKUPS_DIR,
+    DEFAULT_AUTO_COMPACT_TOKENS,
+    DEFAULT_HERMES_URL,
+    DEFAULT_HINDSIGHT_API_URL,
+    DEFAULT_HINDSIGHT_URL,
+    DEFAULT_OBSIDIAN_URL,
+    DEFAULT_OBSIDIAN_VAULT_PATH,
+    DEFAULT_OLLAMA_URL,
+)
 from ..db import get_all_settings, get_db, set_setting
 from ..providers import hermes, local_m4, openrouter
 from ..services import scheduler
@@ -22,6 +34,7 @@ class SettingsPatch(BaseModel):
     hermes_api_key: str | None = None
     hermes_default_model: str | None = None
     hindsight_url: str | None = None
+    hindsight_api_url: str | None = None
     obsidian_url: str | None = None
     local_url: str | None = None
     local_model: str | None = None
@@ -48,14 +61,55 @@ def _mask_key(val: str) -> str:
     return "configured" if val else ""
 
 
+async def _check_hindsight_health() -> dict[str, Any]:
+    s = get_all_settings()
+    base = str(s.get("hindsight_api_url") or DEFAULT_HINDSIGHT_API_URL).strip().rstrip("/")
+    if not base:
+        return {"online": False, "latency_ms": None}
+    t0 = time.monotonic()
+    try:
+        async with httpx.AsyncClient(timeout=2.0) as client:
+            r = await client.get(f"{base}/health")
+            if r.status_code == 404:
+                r = await client.get(f"{base}/v1/default/banks")
+            latency_ms = int((time.monotonic() - t0) * 1000)
+            return {"online": r.status_code < 500, "latency_ms": latency_ms}
+    except Exception:
+        return {"online": False, "latency_ms": None}
+
+
+def _check_obsidian_vault() -> dict[str, Any]:
+    s = get_all_settings()
+    raw_path = str(s.get("obsidian_vault_path") or DEFAULT_OBSIDIAN_VAULT_PATH).strip()
+    root = Path(raw_path).expanduser()
+    if not root.exists() or not root.is_dir():
+        return {"exists": False, "note_count": 0, "vault_name": root.name or "vault"}
+    count = 0
+    cap = 5000
+    try:
+        for p in root.rglob("*"):
+            rel_parts = p.relative_to(root).parts
+            if any(part.startswith(".") for part in rel_parts):
+                continue
+            if p.is_file() and p.suffix.lower() in {".md", ".txt"}:
+                count += 1
+                if count >= cap:
+                    break
+    except Exception:
+        pass
+    return {"exists": True, "note_count": count, "vault_name": root.name or "vault"}
+
+
 @router.get("/status")
 async def system_status(user: dict = Depends(auth.get_current_user)):
-    credits, key_usage, hermes_status, m4 = await asyncio.gather(
+    credits, key_usage, hermes_status, m4, hindsight_status = await asyncio.gather(
         openrouter.fetch_credits(),
         openrouter.fetch_key_usage(),
         hermes.check_health(),
         local_m4.check_health(),
+        _check_hindsight_health(),
     )
+    obsidian_status = _check_obsidian_vault()
 
     today_prefix = datetime.now(timezone.utc).date().isoformat()
     with get_db() as conn:
@@ -73,6 +127,8 @@ async def system_status(user: dict = Depends(auth.get_current_user)):
         "today_spend_usd": today_spend_usd,
         "hermes": hermes_status,
         "m4_mini": m4,
+        "hindsight": hindsight_status,
+        "obsidian": obsidian_status,
     }
 
 
@@ -84,11 +140,12 @@ def read_settings(user: dict = Depends(auth.get_current_user)):
     return {
         "openrouter_api_key_masked": _mask_key(or_key),
         "hermes_api_key_masked": _mask_key(h_key),
-        "hermes_url": s.get("hermes_url", "http://10.0.0.90:8642/v1"),
+        "hermes_url": s.get("hermes_url", DEFAULT_HERMES_URL),
         "hermes_default_model": s.get("hermes_default_model", ""),
-        "hindsight_url": s.get("hindsight_url", "http://10.0.0.92:9999"),
-        "obsidian_url": s.get("obsidian_url", "http://10.0.0.91:3000"),
-        "local_url": s.get("local_url", "http://10.0.0.7:11434/v1"),
+        "hindsight_url": s.get("hindsight_url", DEFAULT_HINDSIGHT_URL),
+        "hindsight_api_url": s.get("hindsight_api_url", DEFAULT_HINDSIGHT_API_URL),
+        "obsidian_url": s.get("obsidian_url", DEFAULT_OBSIDIAN_URL),
+        "local_url": s.get("local_url", DEFAULT_OLLAMA_URL),
         "local_model": s.get("local_model", "qwen3.5:9b"),
         "soft_task_cap_usd": s.get("soft_task_cap_usd", 0.50),
         "auto_compact_tokens": s.get("auto_compact_tokens", DEFAULT_AUTO_COMPACT_TOKENS),
@@ -244,11 +301,13 @@ def export_backup(user: dict = Depends(auth.get_current_user)):
         "exported_at": datetime.now(timezone.utc).isoformat(),
         "snippets": settings.get("snippets") or [],
         "settings": {
-            "hermes_url": settings.get("hermes_url", "http://10.0.0.90:8642/v1"),
+            "hermes_url": settings.get("hermes_url", DEFAULT_HERMES_URL),
             "hermes_default_model": settings.get("hermes_default_model", ""),
-            "hindsight_url": settings.get("hindsight_url", "http://10.0.0.92:9999"),
-            "obsidian_url": settings.get("obsidian_url", "http://10.0.0.91:3000"),
-            "local_url": settings.get("local_url", "http://10.0.0.7:11434/v1"),
+            "hindsight_url": settings.get("hindsight_url", DEFAULT_HINDSIGHT_URL),
+            "hindsight_api_url": settings.get("hindsight_api_url", DEFAULT_HINDSIGHT_API_URL),
+            "obsidian_url": settings.get("obsidian_url", DEFAULT_OBSIDIAN_URL),
+            "obsidian_vault_path": settings.get("obsidian_vault_path", DEFAULT_OBSIDIAN_VAULT_PATH),
+            "local_url": settings.get("local_url", DEFAULT_OLLAMA_URL),
             "local_model": settings.get("local_model", "qwen3.5:9b"),
             "soft_task_cap_usd": settings.get("soft_task_cap_usd", 0.5),
             "webhook_url": settings.get("webhook_url", ""),
@@ -266,7 +325,9 @@ def import_backup(payload: BackupImportPayload, user: dict = Depends(auth.get_cu
             "hermes_url",
             "hermes_default_model",
             "hindsight_url",
+            "hindsight_api_url",
             "obsidian_url",
+            "obsidian_vault_path",
             "local_url",
             "local_model",
             "soft_task_cap_usd",

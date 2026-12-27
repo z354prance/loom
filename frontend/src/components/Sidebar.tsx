@@ -18,6 +18,7 @@ interface Props {
   onCreateProject: (name: string, repoUrl: string) => Promise<void>;
   onDeleteProject: (id: string) => void;
   onOpenProjectMemory: (project: Project) => void;
+  onOpenKnowledge: (tab: "obsidian" | "hindsight") => void;
   onClose: () => void;
 }
 
@@ -27,8 +28,8 @@ export function Sidebar({
   projects,
   activeTaskId,
   status,
-  hindsightUrl,
-  obsidianUrl,
+  hindsightUrl: _hindsightUrl,
+  obsidianUrl: _obsidianUrl,
   onSelectTask,
   onNewTask,
   onRenameTask,
@@ -38,6 +39,7 @@ export function Sidebar({
   onCreateProject,
   onDeleteProject,
   onOpenProjectMemory,
+  onOpenKnowledge,
   onClose
 }: Props) {
   const [addingProj, setAddingProj] = useState(false);
@@ -414,24 +416,26 @@ export function Sidebar({
 
       {/* Bottom Live Service Rail */}
       <div className="p-3 border-t border-[#1f1f1f] space-y-1 text-[11px] text-[#737373]">
-        <a
-          href={hindsightUrl || "http://10.0.0.7:8888"}
-          target="_blank"
-          rel="noreferrer"
-          className="flex items-center justify-between hover:text-[#e5e5e5] transition-colors"
+        <button
+          type="button"
+          onClick={() => onOpenKnowledge("hindsight")}
+          className="w-full flex items-center justify-between hover:text-[#e5e5e5] transition-colors text-left"
         >
           <span>hindsight</span>
-          <span className="text-[#34d399]">● ok</span>
-        </a>
-        <a
-          href={obsidianUrl || "http://10.0.0.91:3000"}
-          target="_blank"
-          rel="noreferrer"
-          className="flex items-center justify-between hover:text-[#e5e5e5] transition-colors"
+          <span className={status?.hindsight ? (status.hindsight.online ? "text-[#34d399]" : "text-amber-400") : "text-[#34d399]"}>
+            ● {status?.hindsight ? (status.hindsight.online ? "ok" : "off") : "ok"}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onOpenKnowledge("obsidian")}
+          className="w-full flex items-center justify-between hover:text-[#e5e5e5] transition-colors text-left"
         >
           <span>obsidian</span>
-          <span className="text-[#34d399]">● /vault</span>
-        </a>
+          <span className={status?.obsidian?.exists === false ? "text-amber-400" : "text-[#34d399]"}>
+            ● {status?.obsidian?.exists ? `${status.obsidian.note_count} notes` : "/vault"}
+          </span>
+        </button>
         <div className="flex items-center justify-between">
           <span>hermes</span>
           <span className={hermesOnline ? "text-[#34d399]" : "text-amber-400"}>

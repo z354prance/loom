@@ -83,6 +83,15 @@ export interface SystemStatus {
     model: string;
     available_models?: string[];
   };
+  hindsight?: {
+    online: boolean;
+    latency_ms: number | null;
+  };
+  obsidian?: {
+    exists: boolean;
+    note_count: number;
+    vault_name: string;
+  };
 }
 
 export interface SpendAnalytics {
@@ -114,7 +123,9 @@ export interface AppSettings {
   hermes_url: string;
   hermes_default_model: string;
   hindsight_url: string;
+  hindsight_api_url?: string;
   obsidian_url: string;
+  obsidian_vault_path?: string;
   local_url: string;
   local_model: string;
   soft_task_cap_usd: number;
@@ -126,4 +137,43 @@ export interface Snippet {
   command: string;
   label: string;
   prompt: string;
+}
+
+export interface ObsidianFileItem {
+  path: string;
+  name: string;
+  folder: string;
+  ext: string;
+  size: number;
+  modified_at: string;
+  editable: boolean;
+  snippet?: string;
+}
+
+export interface ObsidianFileContent {
+  path: string;
+  name: string;
+  content: string;
+  size: number;
+  modified_at: string;
+}
+
+export interface HindsightBank {
+  id: string;
+  name: string;
+}
+
+export interface HindsightMemoryItem {
+  id: string;
+  text?: string;
+  content?: string;
+  fact_type?: string;
+  type?: string;
+  state?: string;
+  context?: string;
+  entities?: (string | { name?: string; text?: string })[];
+  occurred_at?: string;
+  created_at?: string;
+  updated_at?: string;
+  edited_at?: string;
 }
