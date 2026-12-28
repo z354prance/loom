@@ -85,7 +85,7 @@ function CodeBlock({ className, children }: { className?: string; children: Reac
 }
 
 function transformHermesMedia(md: string): string {
-  return md.replace(
+  const withHermes = md.replace(
     /MEDIA:\/(?:opt\/data|Users\/[^/\s]+\/\.hermes|home\/[^/\s]+\/\.hermes)\/([^\s)'"`]+?\.(?:png|jpe?g|webp|gif|svg))/gi,
     (_, relPath: string) => {
       const encoded = relPath
@@ -94,6 +94,17 @@ function transformHermesMedia(md: string): string {
         .map((seg) => encodeURIComponent(seg))
         .join("/");
       return `\n\n![Hermes Image](/api/hermes-media/${encoded})\n\n`;
+    }
+  );
+  return withHermes.replace(
+    /MEDIA:\/(?:Users\/[^/\s]+\/Obsidian\/vault|home\/[^/\s]+\/Obsidian\/vault)\/([^\s)'"`]+?\.(?:png|jpe?g|webp|gif|svg))/gi,
+    (_, relPath: string) => {
+      const encoded = relPath
+        .split("/")
+        .filter(Boolean)
+        .map((seg) => encodeURIComponent(seg))
+        .join("/");
+      return `\n\n![Vault Image](/api/obsidian/media/${encoded})\n\n`;
     }
   );
 }

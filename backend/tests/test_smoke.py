@@ -209,6 +209,13 @@ class ThinLoomSmokeTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/obsidian/file", params={"path": "../secret.md"}).status_code, 403)
             self.assertEqual(self.client.get("/api/obsidian/file", params={"path": ".obsidian/app.json"}).status_code, 403)
 
+            # Inline vault image media route
+            (vault / "homepage").mkdir()
+            (vault / "homepage" / "sketch.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+            self.assertEqual(self.client.get("/api/obsidian/media/homepage/sketch.png").status_code, 200)
+            self.assertEqual(self.client.get("/api/obsidian/media/hello.md").status_code, 400)
+            self.assertEqual(self.client.get("/api/obsidian/media/../secret.png").status_code, 403)
+
             # Hindsight banks proxy (mocked)
             class _FakeResp:
                 status_code = 200

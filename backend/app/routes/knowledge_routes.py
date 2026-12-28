@@ -7,6 +7,7 @@ from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
 import httpx
 from pydantic import BaseModel
 
@@ -18,6 +19,7 @@ router = APIRouter(prefix="/api", tags=["knowledge"])
 
 EDITABLE_EXTS = {".md", ".txt", ".csv", ".json", ".yaml", ".yml"}
 READABLE_EXTS = EDITABLE_EXTS | {".log"}
+VAULT_MEDIA_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"}
 SEARCHABLE_MAX_BYTES = 256_000
 READ_MAX_BYTES = 1_048_576
 
@@ -238,6 +240,18 @@ def write_obsidian_file(
         "size": st.st_size,
         "modified_at": _iso_utc(st.st_mtime),
     }
+
+
+@router.get("/obsidian/media/{rel_path:path}")
+def serve_obsidian_media(rel_path: str, user: dict = Depends(auth.get_current_user)):
+    """Serve read-only image files from inside the Obsidian vault for inline MEDIA: rendering."""
+    vault_root = _get_vault_root()
+    target, _ = _resolve_vault_file(vault_root, rel_path)
+    if target.suffix.lower() not in VAULT_MEDIA_EXTS:
+        raise HTTPException(status_code=400, detail="Unsupported media type")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="Not found")
+    return FileResponse(str(target))
 
 
 def _normalize_banks(raw: Any) -> list[dict[str, str]]:
