@@ -43,6 +43,37 @@ class SendMessagePayload(BaseModel):
     prompt: str
     model: str = ""
     attachments: list[dict] = []
+
+
+class EditMessagePayload(BaseModel):
+    prompt: str
+    model: str = ""
+
+
+class RegeneratePayload(BaseModel):
+    model: str = ""
+
+
+def _undo_from_rowid(conn, task_id: str, min_rowid: int) -> None:
+    """Mark messages from min_rowid onward as undone, clear hermes_response_id, and clamp compaction index."""
+    conn.execute(
+        "UPDATE messages SET undone = 1 WHERE task_id = ? AND rowid >= ?",
+        (task_id, min_rowid),
+    )
+    remaining = conn.execute(
+        "SELECT COUNT(*) AS cnt FROM messages WHERE task_id = ? AND undone = 0 AND role IN ('user', 'assistant')",
+        (task_id,),
+    ).fetchone()
+    rem_cnt = int(remaining["cnt"] if remaining else 0)
+    conn.execute(
+        """
+        UPDATE tasks
+        SET hermes_response_id = '',
+            compacted_up_to_idx = CASE WHEN compacted_up_to_idx > ? THEN ? ELSE compacted_up_to_idx END
+        WHERE id = ?
+        """,
+        (rem_cnt, rem_cnt, task_id),
+    )
     # Accepted gracefully for backward compatibility with older clients
     mode: str | None = None
     agent_id: str | None = None
@@ -265,7 +296,8 @@ def get_task_detail(task_id: str, user: dict = Depends(auth.get_current_user)):
         if not task:
             raise HTTPException(status_code=404, detail="Task not found")
         msgs = conn.execute(
-            "SELECT * FROM messages WHERE task_id = ? ORDER BY created_at ASC", (task_id,)
+            "SELECT * FROM messages WHERE task_id = ? AND undone = 0 ORDER BY created_at ASC, rowid ASC",
+            (task_id,),
         ).fetchall()
 
     return {
@@ -349,6 +381,181 @@ async def stream_message(task_id: str, payload: SendMessagePayload, user: dict =
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@router.post("/tasks/{task_id}/messages/{message_id}/edit")
+async def edit_message_and_rerun(
+    task_id: str,
+    message_id: str,
+    payload: EditMessagePayload,
+    user: dict = Depends(auth.get_current_user),
+):
+    new_prompt = payload.prompt.strip()
+    if not new_prompt:
+        raise HTTPException(status_code=400, detail="Edited prompt cannot be empty")
+    if run_manager.is_running(task_id):
+        raise HTTPException(status_code=409, detail="Stop the current run before editing")
+
+    with get_db() as conn:
+        task = conn.execute(
+            "SELECT * FROM tasks WHERE id = ? AND user_id = ?", (task_id, user["id"])
+        ).fetchone()
+        if not task:
+            raise HTTPException(status_code=404, detail="Task not found")
+        msg = conn.execute(
+            "SELECT rowid, role, undone FROM messages WHERE id = ? AND task_id = ?",
+            (message_id, task_id),
+        ).fetchone()
+        if not msg or msg["undone"] or msg["role"] != "user":
+            raise HTTPException(status_code=404, detail="Editable user message not found")
+        _undo_from_rowid(conn, task_id, int(msg["rowid"]))
+        task = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    task_dict = dict(task)
+
+    run = run_manager.start_run(
+        task_id=task_id,
+        user=user,
+        task_dict=task_dict,
+        prompt=new_prompt,
+        model=payload.model,
+        attachments=None,
+    )
+
+    async def event_generator():
+        async for ev in run_manager.subscribe(run):
+            yield f"data: {json.dumps(ev)}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/tasks/{task_id}/messages/{message_id}/regenerate")
+async def regenerate_message(
+    task_id: str,
+    message_id: str,
+    payload: RegeneratePayload,
+    user: dict = Depends(auth.get_current_user),
+):
+    if run_manager.is_running(task_id):
+        raise HTTPException(status_code=409, detail="Stop the current run before regenerating")
+
+    with get_db() as conn:
+        task = conn.execute(
+            "SELECT * FROM tasks WHERE id = ? AND user_id = ?", (task_id, user["id"])
+        ).fetchone()
+        if not task:
+            raise HTTPException(status_code=404, detail="Task not found")
+        msg = conn.execute(
+            "SELECT rowid, role, undone FROM messages WHERE id = ? AND task_id = ?",
+            (message_id, task_id),
+        ).fetchone()
+        if not msg or msg["undone"] or msg["role"] != "assistant":
+            raise HTTPException(status_code=404, detail="Assistant message not found")
+        prev_user = conn.execute(
+            """
+            SELECT rowid, content FROM messages
+            WHERE task_id = ? AND undone = 0 AND role = 'user' AND rowid < ?
+            ORDER BY rowid DESC LIMIT 1
+            """,
+            (task_id, int(msg["rowid"])),
+        ).fetchone()
+        if not prev_user:
+            raise HTTPException(status_code=400, detail="No preceding user prompt found to regenerate")
+        prompt = str(prev_user["content"])
+        _undo_from_rowid(conn, task_id, int(prev_user["rowid"]))
+        task = conn.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    task_dict = dict(task)
+
+    run = run_manager.start_run(
+        task_id=task_id,
+        user=user,
+        task_dict=task_dict,
+        prompt=prompt,
+        model=payload.model,
+        attachments=None,
+    )
+
+    async def event_generator():
+        async for ev in run_manager.subscribe(run):
+            yield f"data: {json.dumps(ev)}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/tasks/{task_id}/messages/{message_id}/fork")
+def fork_task_from_message(
+    task_id: str,
+    message_id: str,
+    user: dict = Depends(auth.get_current_user),
+):
+    now = datetime.now(timezone.utc).isoformat()
+    new_task_id = str(uuid.uuid4())
+    with get_db() as conn:
+        orig = conn.execute(
+            "SELECT * FROM tasks WHERE id = ? AND user_id = ?", (task_id, user["id"])
+        ).fetchone()
+        if not orig:
+            raise HTTPException(status_code=404, detail="Task not found")
+        target = conn.execute(
+            "SELECT rowid FROM messages WHERE id = ? AND task_id = ? AND undone = 0",
+            (message_id, task_id),
+        ).fetchone()
+        if not target:
+            raise HTTPException(status_code=404, detail="Message not found")
+
+        msgs = conn.execute(
+            """
+            SELECT role, content, model_used, cost_usd, cached_pct, tool_logs_json, approval_json, git_sha, created_at
+            FROM messages
+            WHERE task_id = ? AND undone = 0 AND rowid <= ?
+            ORDER BY rowid ASC
+            """,
+            (task_id, int(target["rowid"])),
+        ).fetchall()
+
+        branch_title = f"{orig['title']} (branch)"
+        conn.execute(
+            """
+            INSERT INTO tasks (
+                id, user_id, project_id, title, workspace_path, route_label,
+                hermes_response_id, updated_at, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, 'Hermes · Branched', '', ?, ?)
+            """,
+            (new_task_id, user["id"], orig["project_id"], branch_title, orig["workspace_path"], now, now),
+        )
+        for m in msgs:
+            conn.execute(
+                """
+                INSERT INTO messages (
+                    id, task_id, role, content, model_used, cost_usd, cached_pct,
+                    tool_logs_json, approval_json, undone, git_sha, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                """,
+                (
+                    str(uuid.uuid4()),
+                    new_task_id,
+                    m["role"],
+                    m["content"],
+                    m["model_used"],
+                    m["cost_usd"],
+                    m["cached_pct"],
+                    m["tool_logs_json"],
+                    m["approval_json"],
+                    m["git_sha"],
+                    m["created_at"],
+                ),
+            )
+        new_task = conn.execute("SELECT * FROM tasks WHERE id = ?", (new_task_id,)).fetchone()
+    return dict(new_task)
 
 
 @router.get("/tasks/{task_id}/stream/attach")

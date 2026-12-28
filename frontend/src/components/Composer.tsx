@@ -15,6 +15,9 @@ interface Props {
   onPokeCompanion?: () => void;
   onDoubleClickCompanion?: () => void;
   onSend: (prompt: string, attachments: Attachment[]) => void;
+  onQueuePrompt?: (prompt: string, attachments: Attachment[]) => void;
+  queuedPrompts?: { prompt: string; attachments: Attachment[] }[];
+  onRemoveQueued?: (idx: number) => void;
   onStop: () => void;
   onCompact: () => void;
   onInputActivityChange?: (active: boolean) => void;
@@ -43,6 +46,9 @@ export function Composer({
   onPokeCompanion,
   onDoubleClickCompanion,
   onSend,
+  onQueuePrompt,
+  queuedPrompts = [],
+  onRemoveQueued,
   onStop,
   onCompact,
   onInputActivityChange,
@@ -166,9 +172,17 @@ export function Composer({
       onCompact();
       return;
     }
-    if ((!clean && attachments.length === 0) || sending || compacting || uploading) return;
+    if ((!clean && attachments.length === 0) || compacting || uploading) return;
     const promptToSend = clean || "Analyze the attached file(s).";
     const attached = [...attachments];
+    if (sending) {
+      if (!onQueuePrompt) return;
+      setText("");
+      setAttachments([]);
+      setSnippetDismissed(false);
+      onQueuePrompt(promptToSend, attached);
+      return;
+    }
     setText("");
     setAttachments([]);
     setSnippetDismissed(false);
@@ -263,6 +277,29 @@ export function Composer({
         </div>
       )}
 
+      {queuedPrompts.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 pb-2 max-w-3xl mx-auto w-full text-[11px]">
+          <span className="text-[#525252] shrink-0">queued:</span>
+          {queuedPrompts.map((q, idx) => (
+            <div
+              key={`q-${idx}-${q.prompt.slice(0, 12)}`}
+              className="flex items-center gap-1.5 px-2 py-0.5 border border-amber-500/35 bg-amber-500/10 text-amber-200 max-w-[240px]"
+            >
+              <span className="truncate">{q.prompt}</span>
+              {onRemoveQueued && (
+                <button
+                  onClick={() => onRemoveQueued(idx)}
+                  className="text-amber-400/80 hover:text-[#f87171] shrink-0"
+                  title="Remove from queue"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
       {(attachments.length > 0 || uploading) && (
         <div className="flex flex-wrap items-center gap-2 pb-2 max-w-3xl mx-auto w-full text-xs">
           {attachments.map((att, idx) => (
@@ -340,7 +377,7 @@ export function Composer({
               submit();
             }
           }}
-          placeholder="ask hermes anything…"
+          placeholder={sending ? "queue next prompt (runs when done)…" : "ask hermes anything…"}
           className="flex-1 min-h-[24px] max-h-[180px] overflow-y-auto bg-transparent text-[16px] sm:text-sm text-white placeholder-[#525252] resize-none focus:outline-none leading-relaxed"
         />
 
@@ -373,13 +410,24 @@ export function Composer({
             </button>
           )}
           {sending ? (
-            <button
-              onClick={onStop}
-              title="Stop generating"
-              className="text-[#f87171] hover:underline"
-            >
-              [stop]
-            </button>
+            <>
+              {(text.trim() || attachments.length > 0) && onQueuePrompt && (
+                <button
+                  onClick={submit}
+                  title="Queue next prompt"
+                  className="text-amber-400 hover:text-amber-300 transition-colors"
+                >
+                  [queue]
+                </button>
+              )}
+              <button
+                onClick={onStop}
+                title="Stop generating"
+                className="text-[#f87171] hover:underline"
+              >
+                [stop]
+              </button>
+            </>
           ) : (
             <button
               onClick={submit}

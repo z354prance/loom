@@ -28,6 +28,10 @@ interface Props {
   onDoubleClickCompanion?: () => void;
   onCopy: (text: string) => void;
   onOpenFile?: (absPath: string) => void;
+  hermesModels?: string[];
+  onEditMessage?: (msgId: string, prompt: string) => void;
+  onRegenerate?: (msgId: string, model?: string) => void;
+  onFork?: (msgId: string) => void;
 }
 
 function approxTokens(text: string): number {
@@ -62,7 +66,11 @@ export function ChatStream({
   onPokeCompanion,
   onDoubleClickCompanion,
   onCopy,
-  onOpenFile
+  onOpenFile,
+  hermesModels = [],
+  onEditMessage,
+  onRegenerate,
+  onFork
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastUserMsgRef = useRef<HTMLDivElement>(null);
@@ -74,6 +82,10 @@ export function ChatStream({
   const wasEmptyRef = useRef(messages.length === 0 && !sending);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState("");
+  const [retryMsgId, setRetryMsgId] = useState<string | null>(null);
+  const [retryModel, setRetryModel] = useState("");
   const [showScrollBtn, setShowScrollBtn] = useState(false);
   const [justOpened, setJustOpened] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
@@ -312,16 +324,78 @@ export function ChatStream({
         {messages.map((msg, idx) => {
           if (msg.role === "user") {
             const isLastUser = idx >= messages.length - 2;
+            const isEditing = editingMsgId === msg.id;
             return (
               <div
                 key={msg.id}
                 ref={isLastUser ? lastUserMsgRef : undefined}
-                className={`max-w-3xl mx-auto w-full scroll-mt-6 ${idx > 0 ? "pt-4 border-t border-[#161616]" : ""}`}
+                className={`max-w-3xl mx-auto w-full scroll-mt-6 group ${idx > 0 ? "pt-4 border-t border-[#161616]" : ""}`}
               >
                 <div className="flex items-start gap-2.5 text-sm leading-relaxed">
                   <span className="font-bold text-amber-400 select-none shrink-0">❯</span>
-                  <div className="whitespace-pre-wrap text-white min-w-0 flex-1">{msg.content}</div>
+                  {isEditing ? (
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <textarea
+                        autoFocus
+                        rows={3}
+                        value={editingText}
+                        onChange={(e) => setEditingText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") setEditingMsgId(null);
+                          if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && editingText.trim()) {
+                            onEditMessage?.(msg.id, editingText.trim());
+                            setEditingMsgId(null);
+                          }
+                        }}
+                        className="w-full bg-[#0a0a0a] border border-amber-500/50 p-2 text-sm text-white focus:outline-none resize-y"
+                      />
+                      <div className="flex items-center gap-2 text-[11px]">
+                        <button
+                          onClick={() => {
+                            if (editingText.trim()) {
+                              onEditMessage?.(msg.id, editingText.trim());
+                              setEditingMsgId(null);
+                            }
+                          }}
+                          className="text-amber-400 hover:text-amber-300"
+                        >
+                          [run]
+                        </button>
+                        <button
+                          onClick={() => setEditingMsgId(null)}
+                          className="text-[#737373] hover:text-white"
+                        >
+                          [cancel]
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="whitespace-pre-wrap text-white min-w-0 flex-1">{msg.content}</div>
+                  )}
                 </div>
+                {!sending && !isEditing && (onEditMessage || onFork) && (
+                  <div className="flex items-center gap-2.5 pl-5 pt-1 text-[10px] text-[#525252] opacity-80 group-hover:opacity-100">
+                    {onEditMessage && (
+                      <button
+                        onClick={() => {
+                          setEditingMsgId(msg.id);
+                          setEditingText(msg.content);
+                        }}
+                        className="hover:text-[#e5e5e5] transition-colors"
+                      >
+                        [edit]
+                      </button>
+                    )}
+                    {onFork && (
+                      <button
+                        onClick={() => onFork(msg.id)}
+                        className="hover:text-[#e5e5e5] transition-colors"
+                      >
+                        [fork]
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             );
           }
@@ -444,7 +518,64 @@ export function ChatStream({
                       {speakingId === msg.id ? "[stop]" : "[read]"}
                     </button>
                   )}
+                  {!sending && onRegenerate && (
+                    <button
+                      onClick={() => onRegenerate(msg.id)}
+                      className="hover:text-amber-300 transition-colors"
+                    >
+                      [regen]
+                    </button>
+                  )}
+                  {!sending && onRegenerate && hermesModels.length > 0 && (
+                    <button
+                      onClick={() => {
+                        setRetryMsgId((cur) => (cur === msg.id ? null : msg.id));
+                        setRetryModel(hermesModels[0] || "");
+                      }}
+                      className="hover:text-amber-300 transition-colors"
+                    >
+                      [retry…]
+                    </button>
+                  )}
+                  {!sending && onFork && (
+                    <button
+                      onClick={() => onFork(msg.id)}
+                      className="hover:text-[#e5e5e5] transition-colors"
+                    >
+                      [fork]
+                    </button>
+                  )}
                 </div>
+                {retryMsgId === msg.id && !sending && onRegenerate && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
+                    <select
+                      value={retryModel}
+                      onChange={(e) => setRetryModel(e.target.value)}
+                      className="bg-[#0a0a0a] border border-[#1f1f1f] px-1.5 py-0.5 text-[11px] text-[#e5e5e5] focus:outline-none focus:border-amber-500/60"
+                    >
+                      {hermesModels.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      onClick={() => {
+                        onRegenerate(msg.id, retryModel);
+                        setRetryMsgId(null);
+                      }}
+                      className="text-amber-400 hover:text-amber-300"
+                    >
+                      [go]
+                    </button>
+                    <button
+                      onClick={() => setRetryMsgId(null)}
+                      className="text-[#737373] hover:text-white"
+                    >
+                      [cancel]
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           );

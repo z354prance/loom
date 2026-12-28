@@ -155,6 +155,43 @@ export const api = {
     });
     await _consumeSse(res, onEvent);
   },
+  editMessageStream: async (
+    taskId: string,
+    messageId: string,
+    prompt: string,
+    model: string,
+    onEvent: (ev: { type: string; [key: string]: any }) => void,
+    signal?: AbortSignal
+  ) => {
+    const res = await fetch(`/api/tasks/${taskId}/messages/${encodeURIComponent(messageId)}/edit`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt, model }),
+      signal
+    });
+    await _consumeSse(res, onEvent);
+  },
+  regenerateMessageStream: async (
+    taskId: string,
+    messageId: string,
+    model: string,
+    onEvent: (ev: { type: string; [key: string]: any }) => void,
+    signal?: AbortSignal
+  ) => {
+    const res = await fetch(`/api/tasks/${taskId}/messages/${encodeURIComponent(messageId)}/regenerate`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model }),
+      signal
+    });
+    await _consumeSse(res, onEvent);
+  },
+  forkTask: (taskId: string, messageId: string) =>
+    req<Task>(`/api/tasks/${taskId}/messages/${encodeURIComponent(messageId)}/fork`, {
+      method: "POST"
+    }),
   attachStream: async (
     taskId: string,
     onEvent: (ev: { type: string; [key: string]: any }) => void,

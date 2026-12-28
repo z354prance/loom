@@ -44,6 +44,8 @@ export default function App() {
   const [canvasTab, setCanvasTab] = useState<"preview" | "artifacts" | "files" | "git">("preview");
   const [viewerTarget, setViewerTarget] = useState<ViewerTarget | null>(null);
   const [artifacts, setArtifacts] = useState<SessionArtifact[]>([]);
+  const [queuedByTask, setQueuedByTask] = useState<Record<string, { prompt: string; attachments: Attachment[] }[]>>({});
+  const prevSendingRef = useRef(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [knowledgeTab, setKnowledgeTab] = useState<"obsidian" | "hindsight" | null>(null);
@@ -339,6 +341,84 @@ export default function App() {
   const handleOpenFile = useCallback((absPath: string) => {
     setViewerTarget({ type: "path", path: absPath });
   }, []);
+
+  const handleEditMessage = useCallback(
+    async (msgId: string, prompt: string) => {
+      if (!activeTaskId || sending) return;
+      await consumeTaskStream(
+        activeTaskId,
+        (onEvent, signal) => api.editMessageStream(activeTaskId, msgId, prompt, "", onEvent, signal),
+        "Re-running edited prompt..."
+      );
+    },
+    [activeTaskId, sending, consumeTaskStream]
+  );
+
+  const handleRegenerate = useCallback(
+    async (msgId: string, model = "") => {
+      if (!activeTaskId || sending) return;
+      await consumeTaskStream(
+        activeTaskId,
+        (onEvent, signal) => api.regenerateMessageStream(activeTaskId, msgId, model, onEvent, signal),
+        model ? `Retrying on ${model}...` : "Regenerating reply..."
+      );
+    },
+    [activeTaskId, sending, consumeTaskStream]
+  );
+
+  const handleForkMessage = useCallback(
+    async (msgId: string) => {
+      if (!activeTaskId) return;
+      try {
+        const branched = await api.forkTask(activeTaskId, msgId);
+        setTasks((prev) => [branched, ...prev]);
+        setActiveTaskId(branched.id);
+        await loadTaskDetail(branched.id);
+        showToast(`Branched → ${branched.title}`);
+      } catch (err: any) {
+        showToast(err.message || "Failed to fork chat");
+      }
+    },
+    [activeTaskId, loadTaskDetail, showToast]
+  );
+
+  const handleQueuePrompt = useCallback(
+    (prompt: string, attachments: Attachment[]) => {
+      if (!activeTaskId) return;
+      setQueuedByTask((prev) => ({
+        ...prev,
+        [activeTaskId]: [...(prev[activeTaskId] || []), { prompt, attachments }]
+      }));
+      showToast("Prompt queued for next turn");
+    },
+    [activeTaskId, showToast]
+  );
+
+  const handleRemoveQueued = useCallback(
+    (idx: number) => {
+      if (!activeTaskId) return;
+      setQueuedByTask((prev) => ({
+        ...prev,
+        [activeTaskId]: (prev[activeTaskId] || []).filter((_, i) => i !== idx)
+      }));
+    },
+    [activeTaskId]
+  );
+
+  useEffect(() => {
+    const wasSending = prevSendingRef.current;
+    prevSendingRef.current = sending;
+    if (wasSending && !sending && activeTaskId) {
+      const q = queuedByTask[activeTaskId] || [];
+      if (q.length > 0) {
+        const [next, ...rest] = q;
+        setQueuedByTask((prev) => ({ ...prev, [activeTaskId]: rest }));
+        window.setTimeout(() => {
+          handleSend(next.prompt, next.attachments);
+        }, 120);
+      }
+    }
+  });
 
   useEffect(() => {
     if (!activeTaskId || !authState.authenticated) {
@@ -736,6 +816,10 @@ export default function App() {
               triggerReaction("happy", "copied!", 1600);
             }}
             onOpenFile={handleOpenFile}
+            hermesModels={status?.hermes.models || []}
+            onEditMessage={handleEditMessage}
+            onRegenerate={handleRegenerate}
+            onFork={handleForkMessage}
           />
 
           {activeTask && activeTask.total_cost_usd >= softCap && !dismissedCaps[activeTask.id] && (
@@ -766,6 +850,9 @@ export default function App() {
             onPokeCompanion={handlePokeCompanion}
             onDoubleClickCompanion={handleCelebrateCompanion}
             onSend={handleSend}
+            onQueuePrompt={handleQueuePrompt}
+            queuedPrompts={activeTaskId ? queuedByTask[activeTaskId] || [] : []}
+            onRemoveQueued={handleRemoveQueued}
             onStop={() => {
               if (activeTaskId) {
                 api.stopTask(activeTaskId).catch(() => {});
