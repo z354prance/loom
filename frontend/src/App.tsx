@@ -336,6 +336,14 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!activeTaskId || !authState.authenticated) {
+      setArtifacts([]);
+      return;
+    }
+    api.listTaskArtifacts(activeTaskId).then(setArtifacts).catch(() => setArtifacts([]));
+  }, [activeTaskId, sending, authState.authenticated]);
+
   if (!authState.checked) {
     return <div className="h-full flex items-center justify-center text-xs text-[var(--muted-foreground)]">Loading Loom...</div>;
   }
@@ -605,14 +613,6 @@ export default function App() {
     URL.revokeObjectURL(url);
     showToast("Exported chat to Markdown");
   }
-
-  useEffect(() => {
-    if (!activeTaskId || !authState.authenticated) {
-      setArtifacts([]);
-      return;
-    }
-    api.listTaskArtifacts(activeTaskId).then(setArtifacts).catch(() => setArtifacts([]));
-  }, [activeTaskId, sending, authState.authenticated]);
 
   const commands: CommandItem[] = [
     { label: "New Task", hint: "Task", run: () => handleNewTask(null) },
