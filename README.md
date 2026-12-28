@@ -1,53 +1,53 @@
 # Loom
 
-**Loom** is a single-container AI harness built for **Unraid + M4 Mac Mini + OpenRouter**:
-- **Live Credits & Per-Task Spend:** Tracks your OpenRouter pre-paid balance and exact per-turn / per-task cost (including prompt-cache savings).
-- **Zero-Bloat Context & Memory:** Your 24GB M4 Mac Mini handles `$0.00` intent routing, background compaction, semantic memory extraction, and large tool-output distillation.
-- **All-Rounder Toolbelt:** Projects (Git repos + `gh` CLI), Quick Tasks (scratchpad), surgical code edits, `ripgrep`, Playwright headless Chromium, PDF/document parsing, image generation, and live `/preview/<task_id>/` app previews.
-- **Built-In Auth:** First-run admin setup with scrypt password hashing and `HttpOnly` session cookies.
+**Loom** is a self-hosted AI chat & workspace harness running **natively on an M4 Mac mini** (`uvicorn` on port `8484`), backed by Hermes Agent, Hindsight, oMLX, and a local Obsidian vault.
+
+- **Detached Runs & Prompt Queue:** Turns run in the background so refreshing never interrupts Hermes; queue your next prompt while the current one runs, plus `[edit]`, `[regen]`, `[retry…]`, and `[fork]`.
+- **Built-In Knowledge & Read-Only Artifacts:** In-app Obsidian vault browser/editor, Hindsight memory explorer, and a strict read-only artifact/file viewer (`docs/ARTIFACTS_API.md`) with inline `MEDIA:` images, clickable paths, and sandboxed HTML previews.
+- **Live Credits & Spend Tracking:** Tracks OpenRouter balance, per-turn cost, and prompt-cache savings.
+- **Run-Finished Awareness:** Global `N running` indicator, sidebar unread dots, optional browser notifications, and webhook firing on completion.
+- **Built-In Auth & Security:** First-run admin setup with scrypt password hashing, `HttpOnly` `SameSite=Lax` cookies, CSRF checks on mutating API routes, and localhost/LAN-only `/preview` upstreams.
 
 ---
 
-## Deploy on Unraid (1-Line Template Install)
+## Native Mac mini Endpoints (Default)
 
-Run this in your Unraid terminal to pull the template directly into **Docker → Add Container**:
+| Service | Default Address |
+| :--- | :--- |
+| Loom Web UI & API | `http://127.0.0.1:8484` (`com.loom.server` LaunchAgent) |
+| Hermes Agent API | `http://127.0.0.1:8642/v1` |
+| Hindsight REST API | `http://127.0.0.1:8888` (bank `personal`) |
+| Local Model (oMLX) | `http://127.0.0.1:8000/v1` (`Qwen3.5-9B-8bit`) |
+| Obsidian Vault | `/Users/jerrybrewer/Obsidian/vault` |
+
+---
+
+## Running & Updating on the Mac mini
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/z354prance/loom/main/unraid/loom.xml -o /boot/config/plugins/dockerMan/templates-user/my-loom.xml
+cd ~/loom && git pull && npm --prefix frontend run build && launchctl kickstart -k gui/$(id -u)/com.loom.server
 ```
 
-Then in the **Unraid Web UI → Docker → Add Container**:
-1. Select **`loom`** from the **Template** dropdown.
-2. Point `/data` to `/mnt/user/appdata/loom` (ideally on an NVMe cache pool) and adjust port `8484` if needed.
-3. Click **Apply** and open `http://<UNRAID_IP>:8484`.
+---
 
-### Alternative: Build Locally on Unraid
+## Running Tests
 
 ```bash
-mkdir -p /mnt/user/appdata/loom-src
-cd /mnt/user/appdata/loom-src
-git clone https://github.com/z354prance/loom.git .
-docker build -t ghcr.io/z354prance/loom:latest .
+cd ~/loom/backend && .venv/bin/python -m unittest discover -s tests -v
 ```
 
-### Or Run Directly from Terminal
+---
+
+## Optional: Docker / Unraid Container
+
+Loom also keeps an optional container template at `unraid/loom.xml` if you ever want to run it inside Docker instead of natively on macOS.
 
 ```bash
 docker run -d \
   --name loom \
   --restart unless-stopped \
   -p 8484:8484 \
-  -v /mnt/user/appdata/loom:/data \
+  -v /path/to/loom-data:/data \
   -e TZ=America/Chicago \
-  loom:latest
-```
-
-### Updating Later
-
-```bash
-cd /mnt/user/appdata/loom-src
-git pull
-docker build -t loom:latest .
-docker stop loom && docker rm loom
-# Then re-apply from Unraid Docker tab (or re-run docker run)
+  ghcr.io/z354prance/loom:latest
 ```
