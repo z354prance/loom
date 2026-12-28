@@ -19,6 +19,7 @@ async function req<T>(url: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {
     credentials: "include",
     headers: {
+      "X-Requested-With": "Loom",
       ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...(options.headers || {})
     },
@@ -149,7 +150,7 @@ export const api = {
     const res = await fetch(`/api/tasks/${taskId}/stream`, {
       method: "POST",
       credentials: "include",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Requested-With": "Loom" },
       body: JSON.stringify({ prompt, model, attachments }),
       signal
     });
@@ -166,7 +167,7 @@ export const api = {
     const res = await fetch(`/api/tasks/${taskId}/messages/${encodeURIComponent(messageId)}/edit`, {
       method: "POST",
       credentials: "include",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Requested-With": "Loom" },
       body: JSON.stringify({ prompt, model }),
       signal
     });
@@ -182,7 +183,7 @@ export const api = {
     const res = await fetch(`/api/tasks/${taskId}/messages/${encodeURIComponent(messageId)}/regenerate`, {
       method: "POST",
       credentials: "include",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Requested-With": "Loom" },
       body: JSON.stringify({ model }),
       signal
     });

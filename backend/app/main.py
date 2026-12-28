@@ -3,6 +3,8 @@
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+import ipaddress
+from urllib.parse import urlparse
 
 import httpx
 from fastapi import Depends, FastAPI, Request, Response
@@ -65,6 +67,46 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Loom", version="2.0.0-thin", lifespan=lifespan)
 
+_CSRF_EXEMPT_PATHS = {"/api/auth/login", "/api/auth/setup"}
+
+
+@app.middleware("http")
+async def csrf_protection_middleware(request: Request, call_next):
+    """Require X-Requested-With: Loom (or same-origin Origin header) on cookie-authenticated mutating /api/* calls."""
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        path = request.url.path
+        if path.startswith("/api/") and path not in _CSRF_EXEMPT_PATHS:
+            auth_hdr = request.headers.get("authorization", "")
+            has_cookie = bool(request.cookies.get("loom_session"))
+            if has_cookie and not auth_hdr.lower().startswith("bearer "):
+                xrw = request.headers.get("x-requested-with", "")
+                origin = request.headers.get("origin", "")
+                host = request.headers.get("host", "")
+                same_origin = bool(origin and host and urlparse(origin).netloc.lower() == host.lower())
+                if xrw != "Loom" and not same_origin:
+                    return JSONResponse({"detail": "CSRF validation failed"}, status_code=403)
+    return await call_next(request)
+
+
+def _is_private_or_loopback_url(url: str) -> bool:
+    """Allow only http(s) URLs targeting localhost, .local, loopback, or RFC1918 private IPs (never 169.254/16 or public hosts)."""
+    try:
+        parsed = urlparse(url)
+    except Exception:
+        return False
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower().strip("[]")
+    if host == "localhost" or host.endswith(".local"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+        return False
+    return bool(ip.is_loopback or ip.is_private)
+
 app.include_router(artifact_routes.router)
 app.include_router(auth_routes.router)
 app.include_router(chat_routes.router)
@@ -104,8 +146,11 @@ async def _proxy_task_preview(task_id: str, path: str, request: Request, user: d
         return JSONResponse({"detail": "No active preview server for this task"}, status_code=404)
 
     upstream = row["preview_url"].strip().rstrip("/")
-    if not (upstream.startswith("http://") or upstream.startswith("https://")):
-        return JSONResponse({"detail": "Invalid preview upstream URL"}, status_code=400)
+    if not _is_private_or_loopback_url(upstream):
+        return JSONResponse(
+            {"detail": "Preview upstream must be localhost, .local, or a private LAN IP"},
+            status_code=400,
+        )
 
     clean_path = path.lstrip("/")
     target_url = f"{upstream}/{clean_path}" if clean_path else f"{upstream}/"

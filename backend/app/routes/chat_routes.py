@@ -1,5 +1,6 @@
 """Projects, Tasks, Hermes chat turns, live /preview registration, files, git, and search routes."""
 
+import ipaddress
 import json
 import shutil
 import subprocess
@@ -99,6 +100,26 @@ class GitCheckoutPayload(BaseModel):
     create: bool = False
 
 
+def _is_private_or_loopback_url(url: str) -> bool:
+    """Allow only http(s) URLs targeting localhost, .local, loopback, or RFC1918 private IPs."""
+    try:
+        parsed = urlparse(url)
+    except Exception:
+        return False
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower().strip("[]")
+    if host == "localhost" or host.endswith(".local"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+        return False
+    return bool(ip.is_loopback or ip.is_private)
+
+
 def _derive_preview_url(payload: PreviewPayload) -> str:
     raw_url = (payload.url or "").strip().rstrip("/")
     if raw_url:
@@ -107,6 +128,11 @@ def _derive_preview_url(payload: PreviewPayload) -> str:
         parsed = urlparse(raw_url)
         if not parsed.netloc:
             raise HTTPException(status_code=400, detail="Invalid preview URL")
+        if not _is_private_or_loopback_url(raw_url):
+            raise HTTPException(
+                status_code=400,
+                detail="Preview URL must target localhost, .local, or a private LAN IP",
+            )
         return raw_url
 
     if payload.port is None or not (1 <= int(payload.port) <= 65535):
@@ -117,7 +143,13 @@ def _derive_preview_url(payload: PreviewPayload) -> str:
     parsed = urlparse(hermes_url if "://" in hermes_url else f"http://{hermes_url}")
     scheme = parsed.scheme if parsed.scheme in ("http", "https") else "http"
     host = parsed.hostname or "127.0.0.1"
-    return f"{scheme}://{host}:{int(payload.port)}"
+    derived = f"{scheme}://{host}:{int(payload.port)}"
+    if not _is_private_or_loopback_url(derived):
+        raise HTTPException(
+            status_code=400,
+            detail="Preview URL must target localhost, .local, or a private LAN IP",
+        )
+    return derived
 
 
 @router.get("/projects")

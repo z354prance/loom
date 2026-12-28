@@ -52,7 +52,7 @@ async def _mock_hermes_responses_stream(
 class ThinLoomSmokeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls._ctx = TestClient(app)
+        cls._ctx = TestClient(app, headers={"X-Requested-With": "Loom"})
         cls.client = cls._ctx.__enter__()
 
     @classmethod
@@ -337,6 +337,29 @@ class ThinLoomSmokeTests(unittest.TestCase):
             items = self.client.get(f"/api/tasks/{task_id}/artifacts").json()
             self.assertEqual(len(items), 2)
             self.assertEqual(items[0]["title"], "Dashboard.html")
+
+    def test_csrf_and_preview_restrictions(self):
+        # Cookie-authenticated mutating call without X-Requested-With or same-origin Origin must fail 403
+        raw_client = TestClient(app)
+        raw_client.cookies.update(self.client.cookies)
+        r = raw_client.post("/api/tasks", json={"title": "CSRF test"})
+        self.assertEqual(r.status_code, 403)
+        self.assertIn("csrf", r.json()["detail"].lower())
+
+        # Public / link-local metadata URLs rejected by /preview registration
+        task_id = self.client.post("/api/tasks", json={"title": "Preview Security"}).json()["id"]
+        self.assertEqual(
+            self.client.put(f"/api/tasks/{task_id}/preview", json={"url": "http://169.254.169.254/latest/meta-data"}).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.put(f"/api/tasks/{task_id}/preview", json={"url": "http://example.com"}).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.put(f"/api/tasks/{task_id}/preview", json={"url": "http://127.0.0.1:5173"}).status_code,
+            200,
+        )
 
 
 if __name__ == "__main__":
