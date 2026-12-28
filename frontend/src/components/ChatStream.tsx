@@ -254,7 +254,12 @@ export function ChatStream({
 
   return (
     <div className="relative flex-1 min-h-0 flex flex-col">
-      <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6">
+      <div
+        ref={scrollRef}
+        onScroll={handleScroll}
+        style={{ overflowAnchor: "none", scrollbarGutter: "stable" }}
+        className="flex-1 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6"
+      >
         <div className="max-w-4xl mx-auto w-full flex items-start gap-2 sm:gap-3">
           {/* Sticky top-left Fairy Godfather companion (168px, matches empty state) */}
           <div className="hidden sm:flex flex-col items-center gap-1.5 shrink-0 sticky top-2 pt-1 w-[148px] select-none z-20">
@@ -447,9 +452,9 @@ export function ChatStream({
 
         {sending && (
           <div className="max-w-3xl mx-auto w-full space-y-2.5 min-h-[65vh]">
-            <div className="flex items-center gap-2 text-xs text-[#a3a3a3]">
-              <span className="text-[#e5e5e5]">{streamingModel || "hermes"}</span>
-              {streamingStatus && <span className="text-amber-400">{streamingStatus}</span>}
+            <div className="flex items-center gap-2 text-xs text-[#a3a3a3] min-w-0 h-5">
+              <span className="text-[#e5e5e5] shrink-0">{streamingModel || "hermes"}</span>
+              {streamingStatus && <span className="text-amber-400 truncate min-w-0">{streamingStatus}</span>}
             </div>
 
             {streamingTools.length > 0 && (
@@ -475,7 +480,7 @@ export function ChatStream({
             <div className="border-l-2 border-amber-500/75 pl-3.5">
               {streamingText ? (
                 <div className="relative">
-                  <MarkdownContent content={streamingText} onOpenFile={onOpenFile} />
+                  <MarkdownContent content={streamingText} onOpenFile={onOpenFile} isStreaming />
                   <span className="stream-caret" />
                 </div>
               ) : (

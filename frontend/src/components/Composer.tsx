@@ -394,30 +394,30 @@ export function Composer({
       </div>
 
       {/* Single-line Hermes TUI Bottom Status Bar */}
-      <div className="mt-2 pt-1.5 border-t border-[#141414] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#737373]">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span className={compacting ? "text-amber-400" : sending ? "text-amber-300" : "text-[#34d399]"}>
+      <div className="mt-2 pt-1.5 border-t border-[#141414] flex flex-nowrap items-center justify-between gap-2 text-[11px] text-[#737373] overflow-hidden min-h-[20px]">
+        <div className="flex flex-nowrap items-center gap-x-2 min-w-0 truncate">
+          <span className={`shrink-0 ${compacting ? "text-amber-400" : sending ? "text-amber-300" : "text-[#34d399]"}`}>
             ● {compacting ? "compacting" : sending ? "working" : "ready"}
           </span>
-          <span className="text-[#333333]">│</span>
-          <span className="text-[#a3a3a3]">{mainModel}</span>
-          <span className="text-[#333333]">│</span>
-          <span className={`tabular-nums ${tokColor}`}>~{formatTok(contextTokens)} tok</span>
+          <span className="text-[#333333] shrink-0">│</span>
+          <span className="text-[#a3a3a3] truncate">{mainModel}</span>
+          <span className="text-[#333333] shrink-0">│</span>
+          <span className={`tabular-nums shrink-0 ${tokColor}`}>~{formatTok(contextTokens)} tok</span>
           <button
             onClick={onCompact}
             disabled={!canCompact}
             title="Summarize this conversation into a fresh, low-token session"
-            className="text-amber-400 hover:text-amber-300 disabled:text-[#404040] transition-colors"
+            className="text-amber-400 hover:text-amber-300 disabled:text-[#404040] transition-colors shrink-0"
           >
             [compact]
           </button>
-          <span className="text-[#333333] hidden sm:inline">│</span>
-          <span className="hidden sm:inline">
+          <span className="text-[#333333] hidden sm:inline shrink-0">│</span>
+          <span className="hidden sm:inline shrink-0">
             omlx {localOnline ? `${localLatency}ms` : "off"}
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={onOpenAnalytics}
             title="Open Spend & Cache Savings"

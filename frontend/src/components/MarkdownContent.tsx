@@ -161,16 +161,19 @@ function InlineMediaImage({
 
 const ABS_PATH_RE = /(?<![A-Za-z0-9_/:])(\/(?:Users|home)\/[^\s"'`<>()[\],;]+)/g;
 
-function preprocessMarkdown(md: string, enableFileLinks: boolean): string {
+function preprocessMarkdown(md: string, enableFileLinks: boolean, isStreaming = false): string {
   // Split around fenced code blocks so we don't rewrite code snippets
   const parts = md.split(/(```[\s\S]*?```)/g);
   return parts
     .map((part, idx) => {
       if (idx % 2 === 1) return part;
 
-      // R1: Rewrite any MEDIA:<abs_path> marker into a custom inline media link token
+      // R1: Rewrite MEDIA:<abs_path> into inline media token (wait for newline while streaming)
+      const mediaRe = isStreaming
+        ? /MEDIA:(\/[^\s)'"`<>]+)(?=\r?\n)/gi
+        : /MEDIA:(\/[^\s)'"`<>]+)/gi;
       let out = part.replace(
-        /MEDIA:(\/[^\s)'"`<>]+)/gi,
+        mediaRe,
         (_, absPath: string) => `\n\n[__loom_media__](#loom-media:${encodeURIComponent(absPath)})\n\n`
       );
 
@@ -196,12 +199,14 @@ function preprocessMarkdown(md: string, enableFileLinks: boolean): string {
 
 export const MarkdownContent = memo(function MarkdownContent({
   content,
-  onOpenFile
+  onOpenFile,
+  isStreaming = false
 }: {
   content: string;
   onOpenFile?: (absPath: string) => void;
+  isStreaming?: boolean;
 }) {
-  const rendered = preprocessMarkdown(content, Boolean(onOpenFile));
+  const rendered = preprocessMarkdown(content, Boolean(onOpenFile), isStreaming);
   return (
     <div className="loom-md text-sm leading-relaxed">
       <ReactMarkdown
