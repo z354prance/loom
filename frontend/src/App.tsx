@@ -453,6 +453,19 @@ export default function App() {
     [activeTaskId, loadTaskDetail, showToast]
   );
 
+  const handleSaveToObsidian = useCallback(
+    async (path: string, content: string) => {
+      try {
+        await api.saveObsidianFile(path, content);
+        showToast(`Saved to Obsidian: ${path}`);
+        triggerReaction("cast-obsidian", "saved to vault!", 2000);
+      } catch (err: any) {
+        showToast(err.message || "Failed to save to Obsidian");
+      }
+    },
+    [showToast, triggerReaction]
+  );
+
   const handleQueuePrompt = useCallback(
     (prompt: string, attachments: Attachment[]) => {
       if (!activeTaskId) return;
@@ -904,6 +917,8 @@ export default function App() {
             onEditMessage={handleEditMessage}
             onRegenerate={handleRegenerate}
             onFork={handleForkMessage}
+            taskTitle={activeTask?.title || "reply"}
+            onSaveToObsidian={handleSaveToObsidian}
           />
 
           {activeTask && activeTask.total_cost_usd >= softCap && !dismissedCaps[activeTask.id] && (

@@ -32,6 +32,8 @@ interface Props {
   onEditMessage?: (msgId: string, prompt: string) => void;
   onRegenerate?: (msgId: string, model?: string) => void;
   onFork?: (msgId: string) => void;
+  taskTitle?: string;
+  onSaveToObsidian?: (path: string, content: string) => Promise<void>;
 }
 
 function approxTokens(text: string): number {
@@ -70,7 +72,9 @@ export function ChatStream({
   hermesModels = [],
   onEditMessage,
   onRegenerate,
-  onFork
+  onFork,
+  taskTitle = "note",
+  onSaveToObsidian
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastUserMsgRef = useRef<HTMLDivElement>(null);
@@ -86,6 +90,9 @@ export function ChatStream({
   const [editingText, setEditingText] = useState("");
   const [retryMsgId, setRetryMsgId] = useState<string | null>(null);
   const [retryModel, setRetryModel] = useState("");
+  const [savingMsgId, setSavingMsgId] = useState<string | null>(null);
+  const [savePath, setSavePath] = useState("");
+  const [savingBusy, setSavingBusy] = useState(false);
   const [liveThinkingOpen, setLiveThinkingOpen] = useState(false);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
   const [justOpened, setJustOpened] = useState(false);
@@ -546,7 +553,80 @@ export function ChatStream({
                       [fork]
                     </button>
                   )}
+                  {onSaveToObsidian && (
+                    <button
+                      onClick={() => {
+                        if (savingMsgId === msg.id) {
+                          setSavingMsgId(null);
+                          return;
+                        }
+                        const slug =
+                          taskTitle
+                            .toLowerCase()
+                            .replace(/[^a-z0-9]+/g, "-")
+                            .replace(/^-|-$/g, "")
+                            .slice(0, 40) || "reply";
+                        const date = new Date().toISOString().slice(0, 10);
+                        setSavePath(`loom/${slug}-${date}.md`);
+                        setSavingMsgId(msg.id);
+                      }}
+                      className="hover:text-violet-300 transition-colors"
+                    >
+                      [save]
+                    </button>
+                  )}
                 </div>
+                {savingMsgId === msg.id && onSaveToObsidian && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
+                    <input
+                      autoFocus
+                      type="text"
+                      value={savePath}
+                      onChange={(e) => setSavePath(e.target.value)}
+                      onKeyDown={async (e) => {
+                        if (e.key === "Escape") setSavingMsgId(null);
+                        if (e.key === "Enter" && savePath.trim()) {
+                          setSavingBusy(true);
+                          try {
+                            const finalPath = savePath.trim().endsWith(".md")
+                              ? savePath.trim()
+                              : `${savePath.trim()}.md`;
+                            await onSaveToObsidian(finalPath, msg.content);
+                            setSavingMsgId(null);
+                          } finally {
+                            setSavingBusy(false);
+                          }
+                        }
+                      }}
+                      placeholder="loom/note.md"
+                      className="flex-1 min-w-[180px] bg-[#0a0a0a] border border-violet-500/50 px-2 py-0.5 text-[11px] text-[#e5e5e5] focus:outline-none font-mono"
+                    />
+                    <button
+                      disabled={savingBusy || !savePath.trim()}
+                      onClick={async () => {
+                        setSavingBusy(true);
+                        try {
+                          const finalPath = savePath.trim().endsWith(".md")
+                            ? savePath.trim()
+                            : `${savePath.trim()}.md`;
+                          await onSaveToObsidian(finalPath, msg.content);
+                          setSavingMsgId(null);
+                        } finally {
+                          setSavingBusy(false);
+                        }
+                      }}
+                      className="text-violet-300 hover:text-violet-200 disabled:opacity-40"
+                    >
+                      {savingBusy ? "[saving...]" : "[ok]"}
+                    </button>
+                    <button
+                      onClick={() => setSavingMsgId(null)}
+                      className="text-[#737373] hover:text-white"
+                    >
+                      [cancel]
+                    </button>
+                  </div>
+                )}
                 {retryMsgId === msg.id && !sending && onRegenerate && (
                   <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
                     <select
