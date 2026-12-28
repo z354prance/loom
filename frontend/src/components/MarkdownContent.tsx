@@ -1,5 +1,5 @@
-import { memo, useEffect, useState, type ReactNode } from "react";
-import ReactMarkdown from "react-markdown";
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
@@ -84,6 +84,8 @@ function CodeBlock({ className, children }: { className?: string; children: Reac
   );
 }
 
+const mediaBlobCache = new Map<string, string>();
+
 function InlineMediaImage({
   absPath,
   onOpenFile
@@ -91,12 +93,18 @@ function InlineMediaImage({
   absPath: string;
   onOpenFile?: (path: string) => void;
 }) {
-  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [blobUrl, setBlobUrl] = useState<string | null>(() => mediaBlobCache.get(absPath) ?? null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const cached = mediaBlobCache.get(absPath);
+    if (cached) {
+      setBlobUrl(cached);
+      setError(null);
+      return;
+    }
+
     let active = true;
-    let createdUrl: string | null = null;
     setBlobUrl(null);
     setError(null);
 
@@ -112,7 +120,8 @@ function InlineMediaImage({
           throw new Error(detail);
         }
         const blob = await res.blob();
-        createdUrl = URL.createObjectURL(blob);
+        const createdUrl = URL.createObjectURL(blob);
+        mediaBlobCache.set(absPath, createdUrl);
         if (active) setBlobUrl(createdUrl);
       })
       .catch((err: any) => {
@@ -121,7 +130,6 @@ function InlineMediaImage({
 
     return () => {
       active = false;
-      if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
   }, [absPath]);
 
@@ -207,87 +215,92 @@ export const MarkdownContent = memo(function MarkdownContent({
   isStreaming?: boolean;
 }) {
   const rendered = preprocessMarkdown(content, Boolean(onOpenFile), isStreaming);
+  const components = useMemo<Components>(
+    () => ({
+      pre({ children }) {
+        return <>{children}</>;
+      },
+      table({ children }) {
+        return (
+          <div className="my-2.5 overflow-x-auto">
+            <table>{children}</table>
+          </div>
+        );
+      },
+      a({ href, children }) {
+        if (href && href.startsWith("#loom-media:")) {
+          const absPath = decodeURIComponent(href.slice("#loom-media:".length));
+          return <InlineMediaImage absPath={absPath} onOpenFile={onOpenFile} />;
+        }
+        if (href && href.startsWith("#loom-file:") && onOpenFile) {
+          const absPath = decodeURIComponent(href.slice("#loom-file:".length));
+          return (
+            <button
+              type="button"
+              onClick={() => onOpenFile(absPath)}
+              className="text-amber-300 underline decoration-amber-500/40 hover:decoration-amber-300 font-mono text-[0.92em] break-all text-left"
+              title={`Open ${absPath} in Loom`}
+            >
+              {children}
+            </button>
+          );
+        }
+        return (
+          <a href={href} target="_blank" rel="noreferrer">
+            {children}
+          </a>
+        );
+      },
+      img({ src, alt }) {
+        if (!src) return null;
+        return (
+          <a href={src} target="_blank" rel="noreferrer" className="inline-block my-2.5">
+            <img
+              src={src}
+              alt={alt || "Hermes Image"}
+              loading="lazy"
+              className="rounded-xl border border-[var(--border)] max-h-[480px] w-auto object-contain bg-[var(--background)] hover:border-[var(--primary)]/50 transition-colors"
+            />
+          </a>
+        );
+      },
+      code({ className, children, ...props }) {
+        const isBlock = Boolean(className) || String(children).includes("\n");
+        if (isBlock) {
+          return <CodeBlock className={className}>{children}</CodeBlock>;
+        }
+        const rawText = String(children).trim();
+        if (onOpenFile && /^\/(?:Users|home)\/\S+$/.test(rawText)) {
+          return (
+            <button
+              type="button"
+              onClick={() => onOpenFile(rawText)}
+              className="px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono text-xs text-amber-300 underline decoration-amber-500/40 hover:decoration-amber-300 break-all"
+              title={`Open ${rawText} in Loom`}
+            >
+              {rawText}
+            </button>
+          );
+        }
+        return (
+          <code
+            {...props}
+            className="px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono text-xs text-[var(--foreground)]"
+          >
+            {children}
+          </code>
+        );
+      }
+    }),
+    [onOpenFile]
+  );
+
   return (
     <div className="loom-md text-sm leading-relaxed">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, [remarkMath, { singleDollarTextMath: false }]]}
         rehypePlugins={[rehypeHighlight, rehypeKatex]}
-        components={{
-          pre({ children }) {
-            return <>{children}</>;
-          },
-          table({ children }) {
-            return (
-              <div className="my-2.5 overflow-x-auto">
-                <table>{children}</table>
-              </div>
-            );
-          },
-          a({ href, children }) {
-            if (href && href.startsWith("#loom-media:")) {
-              const absPath = decodeURIComponent(href.slice("#loom-media:".length));
-              return <InlineMediaImage absPath={absPath} onOpenFile={onOpenFile} />;
-            }
-            if (href && href.startsWith("#loom-file:") && onOpenFile) {
-              const absPath = decodeURIComponent(href.slice("#loom-file:".length));
-              return (
-                <button
-                  type="button"
-                  onClick={() => onOpenFile(absPath)}
-                  className="text-amber-300 underline decoration-amber-500/40 hover:decoration-amber-300 font-mono text-[0.92em] break-all text-left"
-                  title={`Open ${absPath} in Loom`}
-                >
-                  {children}
-                </button>
-              );
-            }
-            return (
-              <a href={href} target="_blank" rel="noreferrer">
-                {children}
-              </a>
-            );
-          },
-          img({ src, alt }) {
-            if (!src) return null;
-            return (
-              <a href={src} target="_blank" rel="noreferrer" className="inline-block my-2.5">
-                <img
-                  src={src}
-                  alt={alt || "Hermes Image"}
-                  loading="lazy"
-                  className="rounded-xl border border-[var(--border)] max-h-[480px] w-auto object-contain bg-[var(--background)] hover:border-[var(--primary)]/50 transition-colors"
-                />
-              </a>
-            );
-          },
-          code({ className, children, ...props }) {
-            const isBlock = Boolean(className) || String(children).includes("\n");
-            if (isBlock) {
-              return <CodeBlock className={className}>{children}</CodeBlock>;
-            }
-            const rawText = String(children).trim();
-            if (onOpenFile && /^\/(?:Users|home)\/\S+$/.test(rawText)) {
-              return (
-                <button
-                  type="button"
-                  onClick={() => onOpenFile(rawText)}
-                  className="px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono text-xs text-amber-300 underline decoration-amber-500/40 hover:decoration-amber-300 break-all"
-                  title={`Open ${rawText} in Loom`}
-                >
-                  {rawText}
-                </button>
-              );
-            }
-            return (
-              <code
-                {...props}
-                className="px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono text-xs text-[var(--foreground)]"
-              >
-                {children}
-              </code>
-            );
-          }
-        }}
+        components={components}
       >
         {rendered}
       </ReactMarkdown>

@@ -336,6 +336,10 @@ export default function App() {
     };
   }, []);
 
+  const handleOpenFile = useCallback((absPath: string) => {
+    setViewerTarget({ type: "path", path: absPath });
+  }, []);
+
   useEffect(() => {
     if (!activeTaskId || !authState.authenticated) {
       setArtifacts([]);
@@ -731,7 +735,7 @@ export default function App() {
               showToast("Copied to clipboard");
               triggerReaction("happy", "copied!", 1600);
             }}
-            onOpenFile={(absPath) => setViewerTarget({ type: "path", path: absPath })}
+            onOpenFile={handleOpenFile}
           />
 
           {activeTask && activeTask.total_cost_usd >= softCap && !dismissedCaps[activeTask.id] && (
@@ -848,7 +852,7 @@ export default function App() {
 
       <FileViewerModal
         target={viewerTarget}
-        onOpenPath={(absPath) => setViewerTarget({ type: "path", path: absPath })}
+        onOpenPath={handleOpenFile}
         onClose={() => setViewerTarget(null)}
         onToast={showToast}
       />
