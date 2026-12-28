@@ -43,7 +43,8 @@ export function TopHud({
         <button
           onClick={onToggleSidebar}
           title="Toggle Sidebar"
-          className="text-[#737373] hover:text-amber-400 transition-colors shrink-0 px-1"
+          aria-label="Toggle sidebar"
+          className="text-[#9ca3af] hover:text-amber-400 transition-colors shrink-0 px-1"
         >
           [≡]
         </button>
@@ -62,7 +63,8 @@ export function TopHud({
           <button
             onClick={() => onOpenProjectMemory(activeProject)}
             title="Edit shared project memory"
-            className="text-[11px] text-[#737373] hover:text-amber-400 transition-colors shrink-0"
+            aria-label="Edit shared project memory"
+            className="text-xs text-[#9ca3af] hover:text-amber-400 transition-colors shrink-0"
           >
             [mem]
           </button>
@@ -80,12 +82,13 @@ export function TopHud({
         )}
       </div>
 
-      <div className="flex items-center gap-2.5 shrink-0 text-[11px]">
+      <div className="flex items-center gap-2.5 shrink-0 text-xs">
         {canExport && (
           <button
             onClick={onExport}
             title="Export chat as Markdown"
-            className="hidden sm:inline text-[#737373] hover:text-[#e5e5e5] transition-colors"
+            aria-label="Export chat as Markdown"
+            className="hidden sm:inline text-[#9ca3af] hover:text-[#e5e5e5] transition-colors"
           >
             [export]
           </button>
@@ -94,8 +97,9 @@ export function TopHud({
           <span
             className="text-amber-400 flex items-center gap-1 shrink-0 tabular-nums"
             title={`${runningCount} task(s) running`}
+            aria-live="polite"
           >
-            <span className="animate-pulse">●</span>
+            <span className="animate-pulse" aria-hidden="true">●</span>
             <span>{runningCount} running</span>
           </span>
         )}
@@ -103,8 +107,9 @@ export function TopHud({
           <button
             onClick={onToggleNotify}
             title="Toggle browser completion notifications"
+            aria-label={notifyEnabled ? "Disable browser completion notifications" : "Enable browser completion notifications"}
             className={`hidden sm:inline transition-colors ${
-              notifyEnabled ? "text-[#34d399]" : "text-[#737373] hover:text-[#e5e5e5]"
+              notifyEnabled ? "text-[#34d399]" : "text-[#9ca3af] hover:text-[#e5e5e5]"
             }`}
           >
             [notify: {notifyEnabled ? "on" : "off"}]
@@ -114,6 +119,7 @@ export function TopHud({
           <button
             onClick={onOpenArtifacts}
             title="View session artifacts"
+            aria-label={`View ${artifactCount} session artifacts`}
             className="text-amber-300 hover:text-amber-200 transition-colors"
           >
             [artifacts ({artifactCount})]
@@ -122,8 +128,9 @@ export function TopHud({
         <button
           onClick={onToggleCanvas}
           title="Toggle Preview Pane"
+          aria-label="Toggle preview pane"
           className={`transition-colors ${
-            canvasOpen ? "text-amber-400" : "text-[#737373] hover:text-[#e5e5e5]"
+            canvasOpen ? "text-amber-400" : "text-[#9ca3af] hover:text-[#e5e5e5]"
           }`}
         >
           [preview]
@@ -131,14 +138,16 @@ export function TopHud({
         <button
           onClick={onOpenCmd}
           title="Command Palette (Ctrl+K)"
-          className="hidden sm:inline text-[#737373] hover:text-[#e5e5e5] transition-colors"
+          aria-label="Open command palette"
+          className="hidden sm:inline text-[#9ca3af] hover:text-[#e5e5e5] transition-colors"
         >
           [⌘K]
         </button>
         <button
           onClick={onOpenSettings}
           title="Settings"
-          className="text-[#737373] hover:text-amber-400 transition-colors"
+          aria-label="Open settings"
+          className="text-[#9ca3af] hover:text-amber-400 transition-colors"
         >
           [config]
         </button>

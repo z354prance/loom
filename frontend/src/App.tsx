@@ -418,7 +418,7 @@ export default function App() {
       if (!activeTaskId || sending) return;
       await consumeTaskStream(
         activeTaskId,
-        (onEvent, signal) => api.editMessageStream(activeTaskId, msgId, prompt, "", onEvent, signal),
+        (onEvent, signal) => api.editMessageStream(activeTaskId, msgId, prompt, onEvent, signal),
         "Re-running edited prompt..."
       );
     },
@@ -426,12 +426,12 @@ export default function App() {
   );
 
   const handleRegenerate = useCallback(
-    async (msgId: string, model = "") => {
+    async (msgId: string) => {
       if (!activeTaskId || sending) return;
       await consumeTaskStream(
         activeTaskId,
-        (onEvent, signal) => api.regenerateMessageStream(activeTaskId, msgId, model, onEvent, signal),
-        model ? `Retrying on ${model}...` : "Regenerating reply..."
+        (onEvent, signal) => api.regenerateMessageStream(activeTaskId, msgId, onEvent, signal),
+        "Regenerating reply..."
       );
     },
     [activeTaskId, sending, consumeTaskStream]
@@ -451,19 +451,6 @@ export default function App() {
       }
     },
     [activeTaskId, loadTaskDetail, showToast]
-  );
-
-  const handleSaveToObsidian = useCallback(
-    async (path: string, content: string) => {
-      try {
-        await api.saveObsidianFile(path, content);
-        showToast(`Saved to Obsidian: ${path}`);
-        triggerReaction("cast-obsidian", "saved to vault!", 2000);
-      } catch (err: any) {
-        showToast(err.message || "Failed to save to Obsidian");
-      }
-    },
-    [showToast, triggerReaction]
   );
 
   const handleQueuePrompt = useCallback(
@@ -913,12 +900,9 @@ export default function App() {
               triggerReaction("happy", "copied!", 1600);
             }}
             onOpenFile={handleOpenFile}
-            hermesModels={status?.hermes.models || []}
             onEditMessage={handleEditMessage}
             onRegenerate={handleRegenerate}
             onFork={handleForkMessage}
-            taskTitle={activeTask?.title || "reply"}
-            onSaveToObsidian={handleSaveToObsidian}
           />
 
           {activeTask && activeTask.total_cost_usd >= softCap && !dismissedCaps[activeTask.id] && (

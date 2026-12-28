@@ -1,9 +1,11 @@
 """Strict read-only filesystem allowlist, symlink/traversal validation, credential guard, and content sniffer."""
 
 import asyncio
+import ipaddress
 import logging
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 
 from fastapi import HTTPException
 
@@ -208,3 +210,23 @@ async def read_file_bounded(
     except OSError as exc:
         logger.warning("file read failed path=%s err=%s", path, type(exc).__name__)
         raise HTTPException(status_code=500, detail=f"Could not read file: {exc}")
+
+
+def is_private_or_loopback_url(url: str) -> bool:
+    """Allow only http(s) URLs targeting localhost, .local, loopback, or RFC1918 private IPs."""
+    try:
+        parsed = urlparse(url)
+    except Exception:
+        return False
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower().strip("[]")
+    if host == "localhost" or host.endswith(".local"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+        return False
+    return bool(ip.is_loopback or ip.is_private)

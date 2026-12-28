@@ -12,6 +12,34 @@ export function inferMessageMood(content: string, _toolCount: number): MascotMoo
   return "idle";
 }
 
+export function inferRouteTier(model: string): {
+  tier: "local" | "escalated" | "general";
+  label: string;
+  badgeClass: string;
+} | null {
+  const m = (model || "").trim().toLowerCase();
+  if (!m || m === "compacted" || m === "hermes" || m === "hermes-agent") return null;
+  if (/qwen|local|omlx|ollama|llama|mistral|mlx/.test(m)) {
+    return {
+      tier: "local",
+      label: "local-maintenance",
+      badgeClass: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+    };
+  }
+  if (/sonnet|opus|claude|gpt-5|o3|o4|reasoning|pro\b/.test(m)) {
+    return {
+      tier: "escalated",
+      label: "escalated",
+      badgeClass: "border-amber-500/40 bg-amber-500/10 text-amber-300"
+    };
+  }
+  return {
+    tier: "general",
+    label: "general",
+    badgeClass: "border-cyan-500/40 bg-cyan-500/10 text-cyan-300"
+  };
+}
+
 interface Props {
   taskId: string | null;
   messages: Message[];
@@ -28,12 +56,9 @@ interface Props {
   onDoubleClickCompanion?: () => void;
   onCopy: (text: string) => void;
   onOpenFile?: (absPath: string) => void;
-  hermesModels?: string[];
   onEditMessage?: (msgId: string, prompt: string) => void;
-  onRegenerate?: (msgId: string, model?: string) => void;
+  onRegenerate?: (msgId: string) => void;
   onFork?: (msgId: string) => void;
-  taskTitle?: string;
-  onSaveToObsidian?: (path: string, content: string) => Promise<void>;
 }
 
 function approxTokens(text: string): number {
@@ -69,12 +94,9 @@ export function ChatStream({
   onDoubleClickCompanion,
   onCopy,
   onOpenFile,
-  hermesModels = [],
   onEditMessage,
   onRegenerate,
-  onFork,
-  taskTitle = "note",
-  onSaveToObsidian
+  onFork
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastUserMsgRef = useRef<HTMLDivElement>(null);
@@ -88,11 +110,6 @@ export function ChatStream({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState("");
-  const [retryMsgId, setRetryMsgId] = useState<string | null>(null);
-  const [retryModel, setRetryModel] = useState("");
-  const [savingMsgId, setSavingMsgId] = useState<string | null>(null);
-  const [savePath, setSavePath] = useState("");
-  const [savingBusy, setSavingBusy] = useState(false);
   const [liveThinkingOpen, setLiveThinkingOpen] = useState(false);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
   const [justOpened, setJustOpened] = useState(false);
@@ -283,30 +300,20 @@ export function ChatStream({
         <div className="max-w-4xl mx-auto w-full flex items-start gap-2 sm:gap-3">
           {/* Sticky top-left Fairy Godfather companion (168px, matches empty state) */}
           <div className="hidden sm:flex flex-col items-center gap-1.5 shrink-0 sticky top-2 pt-1 w-[148px] select-none z-20">
-            <div ref={companionRef}>
+            <div ref={companionRef} aria-live="polite">
               <HermesMascot
                 size="lg"
                 mood={companionMood}
                 onClick={onPokeCompanion}
                 onDoubleClick={onDoubleClickCompanion}
-                title="Fairy Godfather · click or double-click"
+                title={`Fairy Godfather (${companionMood}) · click or double-click`}
               />
             </div>
-            {companionLabel && (
-              <span
-                className={`text-[10px] tracking-wider text-center leading-tight max-w-[148px] ${
-                  companionMood === "cast-obsidian"
-                    ? "text-purple-400/95"
-                    : companionMood === "cast-hindsight"
-                      ? "text-cyan-400/95"
-                      : companionMood === "cast-sync"
-                        ? "text-purple-300/95"
-                        : "text-amber-400/90"
-                }`}
-              >
-                {companionLabel}
-              </span>
-            )}
+            <span className="text-xs tracking-wider text-center leading-tight max-w-[148px] text-[#9ca3af]">
+              {companionLabel || (
+                <span className="text-[#8a8a8a]">{companionMood}</span>
+              )}
+            </span>
           </div>
 
           {/* Thought-bubble connector dots */}
@@ -382,9 +389,10 @@ export function ChatStream({
                   )}
                 </div>
                 {!sending && !isEditing && (onEditMessage || onFork) && (
-                  <div className="flex items-center gap-2.5 pl-5 pt-1 text-[10px] text-[#525252] opacity-80 group-hover:opacity-100">
+                  <div className="flex items-center gap-2.5 pl-5 pt-1 text-xs text-[#8a8a8a] opacity-90 group-hover:opacity-100">
                     {onEditMessage && (
                       <button
+                        aria-label="Edit message and rerun from here"
                         onClick={() => {
                           setEditingMsgId(msg.id);
                           setEditingText(msg.content);
@@ -396,6 +404,7 @@ export function ChatStream({
                     )}
                     {onFork && (
                       <button
+                        aria-label="Fork conversation from this message"
                         onClick={() => onFork(msg.id)}
                         className="hover:text-[#e5e5e5] transition-colors"
                       >
@@ -498,19 +507,28 @@ export function ChatStream({
               <div className="border-l-2 border-amber-500/55 pl-3.5 space-y-2.5">
                 <MarkdownContent content={msg.content} onOpenFile={onOpenFile} />
 
-                <div className="flex flex-wrap items-center gap-3 pt-0.5 text-[11px] text-[#666666]">
-                  <span className="inline-flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-3 pt-0.5 text-xs text-[#9ca3af]">
+                  <span className="inline-flex items-center gap-1.5 flex-wrap">
                     <span>{msg.model_used || "hermes"}</span>
-                    <span className="text-amber-500/90 tabular-nums">
+                    {(() => {
+                      const tier = inferRouteTier(msg.model_used || "");
+                      return tier ? (
+                        <span className={`px-1.5 py-0.5 border text-[11px] leading-none ${tier.badgeClass}`}>
+                          {tier.label}
+                        </span>
+                      ) : null;
+                    })()}
+                    <span className="text-amber-400 tabular-nums">
                       · {isSettling ? "settling…" : `$${msg.cost_usd.toFixed(4)}`}
                     </span>
                     {msg.cached_pct > 0 && (
-                      <span className="text-[#34d399]/90 tabular-nums">
+                      <span className="text-[#34d399] tabular-nums">
                         · {msg.cached_pct}% cached
                       </span>
                     )}
                   </span>
                   <button
+                    aria-label={copiedId === msg.id ? "Copied reply" : "Copy reply"}
                     onClick={() => handleCopyClick(msg.id, msg.content)}
                     className={`transition-colors ${
                       copiedId === msg.id ? "text-[#34d399]" : "hover:text-[#e5e5e5]"
@@ -520,6 +538,7 @@ export function ChatStream({
                   </button>
                   {hasTts && (
                     <button
+                      aria-label={speakingId === msg.id ? "Stop reading reply aloud" : "Read reply aloud"}
                       onClick={() => toggleSpeak(msg.id, msg.content)}
                       className="hover:text-[#e5e5e5] transition-colors"
                     >
@@ -528,135 +547,23 @@ export function ChatStream({
                   )}
                   {!sending && onRegenerate && (
                     <button
+                      aria-label="Regenerate reply"
                       onClick={() => onRegenerate(msg.id)}
                       className="hover:text-amber-300 transition-colors"
                     >
                       [regen]
                     </button>
                   )}
-                  {!sending && onRegenerate && hermesModels.length > 0 && (
-                    <button
-                      onClick={() => {
-                        setRetryMsgId((cur) => (cur === msg.id ? null : msg.id));
-                        setRetryModel(hermesModels[0] || "");
-                      }}
-                      className="hover:text-amber-300 transition-colors"
-                    >
-                      [retry…]
-                    </button>
-                  )}
                   {!sending && onFork && (
                     <button
+                      aria-label="Fork conversation from this reply"
                       onClick={() => onFork(msg.id)}
                       className="hover:text-[#e5e5e5] transition-colors"
                     >
                       [fork]
                     </button>
                   )}
-                  {onSaveToObsidian && (
-                    <button
-                      onClick={() => {
-                        if (savingMsgId === msg.id) {
-                          setSavingMsgId(null);
-                          return;
-                        }
-                        const slug =
-                          taskTitle
-                            .toLowerCase()
-                            .replace(/[^a-z0-9]+/g, "-")
-                            .replace(/^-|-$/g, "")
-                            .slice(0, 40) || "reply";
-                        const date = new Date().toISOString().slice(0, 10);
-                        setSavePath(`loom/${slug}-${date}.md`);
-                        setSavingMsgId(msg.id);
-                      }}
-                      className="hover:text-violet-300 transition-colors"
-                    >
-                      [save]
-                    </button>
-                  )}
                 </div>
-                {savingMsgId === msg.id && onSaveToObsidian && (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
-                    <input
-                      autoFocus
-                      type="text"
-                      value={savePath}
-                      onChange={(e) => setSavePath(e.target.value)}
-                      onKeyDown={async (e) => {
-                        if (e.key === "Escape") setSavingMsgId(null);
-                        if (e.key === "Enter" && savePath.trim()) {
-                          setSavingBusy(true);
-                          try {
-                            const finalPath = savePath.trim().endsWith(".md")
-                              ? savePath.trim()
-                              : `${savePath.trim()}.md`;
-                            await onSaveToObsidian(finalPath, msg.content);
-                            setSavingMsgId(null);
-                          } finally {
-                            setSavingBusy(false);
-                          }
-                        }
-                      }}
-                      placeholder="loom/note.md"
-                      className="flex-1 min-w-[180px] bg-[#0a0a0a] border border-violet-500/50 px-2 py-0.5 text-[11px] text-[#e5e5e5] focus:outline-none font-mono"
-                    />
-                    <button
-                      disabled={savingBusy || !savePath.trim()}
-                      onClick={async () => {
-                        setSavingBusy(true);
-                        try {
-                          const finalPath = savePath.trim().endsWith(".md")
-                            ? savePath.trim()
-                            : `${savePath.trim()}.md`;
-                          await onSaveToObsidian(finalPath, msg.content);
-                          setSavingMsgId(null);
-                        } finally {
-                          setSavingBusy(false);
-                        }
-                      }}
-                      className="text-violet-300 hover:text-violet-200 disabled:opacity-40"
-                    >
-                      {savingBusy ? "[saving...]" : "[ok]"}
-                    </button>
-                    <button
-                      onClick={() => setSavingMsgId(null)}
-                      className="text-[#737373] hover:text-white"
-                    >
-                      [cancel]
-                    </button>
-                  </div>
-                )}
-                {retryMsgId === msg.id && !sending && onRegenerate && (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
-                    <select
-                      value={retryModel}
-                      onChange={(e) => setRetryModel(e.target.value)}
-                      className="bg-[#0a0a0a] border border-[#1f1f1f] px-1.5 py-0.5 text-[11px] text-[#e5e5e5] focus:outline-none focus:border-amber-500/60"
-                    >
-                      {hermesModels.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      onClick={() => {
-                        onRegenerate(msg.id, retryModel);
-                        setRetryMsgId(null);
-                      }}
-                      className="text-amber-400 hover:text-amber-300"
-                    >
-                      [go]
-                    </button>
-                    <button
-                      onClick={() => setRetryMsgId(null)}
-                      className="text-[#737373] hover:text-white"
-                    >
-                      [cancel]
-                    </button>
-                  </div>
-                )}
               </div>
             </div>
           );

@@ -209,12 +209,26 @@ class ThinLoomSmokeTests(unittest.TestCase):
             self.assertEqual(self.client.get("/api/obsidian/file", params={"path": "../secret.md"}).status_code, 403)
             self.assertEqual(self.client.get("/api/obsidian/file", params={"path": ".obsidian/app.json"}).status_code, 403)
 
-            # Inline vault image media route
+            # Inline vault image media route & SPA fallback gating
             (vault / "homepage").mkdir()
             (vault / "homepage" / "sketch.png").write_bytes(b"\x89PNG\r\n\x1a\n")
             self.assertEqual(self.client.get("/api/obsidian/media/homepage/sketch.png").status_code, 200)
             self.assertEqual(self.client.get("/api/obsidian/media/hello.md").status_code, 400)
-            self.assertEqual(self.client.get("/api/obsidian/media/../secret.png").status_code, 403)
+
+            # Unmatched /api/* paths must return 404 JSON, never SPA index.html 200
+            r_miss = self.client.get("/api/nonsense/zzz")
+            self.assertEqual(r_miss.status_code, 404)
+            self.assertIn("application/json", r_miss.headers.get("content-type", ""))
+            r_norm = self.client.get("/api/obsidian/media/../secret.png")
+            self.assertEqual(r_norm.status_code, 404)
+
+            # Directly verify _resolve_vault_file rejects '..' traversal with 403
+            from fastapi import HTTPException
+            from app.routes import knowledge_routes
+
+            with self.assertRaises(HTTPException) as ctx:
+                knowledge_routes._resolve_vault_file(vault.resolve(), "../secret.png")
+            self.assertEqual(ctx.exception.status_code, 403)
 
             # Hindsight banks proxy (mocked)
             class _FakeResp:

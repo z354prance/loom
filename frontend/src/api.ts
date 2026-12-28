@@ -160,7 +160,6 @@ export const api = {
     taskId: string,
     messageId: string,
     prompt: string,
-    model: string,
     onEvent: (ev: { type: string; [key: string]: any }) => void,
     signal?: AbortSignal
   ) => {
@@ -168,7 +167,7 @@ export const api = {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json", "X-Requested-With": "Loom" },
-      body: JSON.stringify({ prompt, model }),
+      body: JSON.stringify({ prompt }),
       signal
     });
     await _consumeSse(res, onEvent);
@@ -176,7 +175,6 @@ export const api = {
   regenerateMessageStream: async (
     taskId: string,
     messageId: string,
-    model: string,
     onEvent: (ev: { type: string; [key: string]: any }) => void,
     signal?: AbortSignal
   ) => {
@@ -184,7 +182,7 @@ export const api = {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json", "X-Requested-With": "Loom" },
-      body: JSON.stringify({ model }),
+      body: JSON.stringify({}),
       signal
     });
     await _consumeSse(res, onEvent);

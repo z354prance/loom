@@ -1,6 +1,5 @@
 """Projects, Tasks, Hermes chat turns, live /preview registration, files, git, and search routes."""
 
-import ipaddress
 import json
 import shutil
 import subprocess
@@ -16,7 +15,7 @@ from pydantic import BaseModel
 from .. import auth
 from ..config import DEFAULT_HERMES_URL, MEDIA_DIR, PROJECTS_DIR, WORKSPACES_DIR
 from ..db import get_all_settings, get_db
-from ..services import agent, run_manager
+from ..services import agent, file_policy, run_manager
 from ..tools import workspace
 
 router = APIRouter(prefix="/api", tags=["chat"])
@@ -44,15 +43,13 @@ class SendMessagePayload(BaseModel):
     prompt: str
     model: str = ""
     attachments: list[dict] = []
+    # Accepted gracefully for backward compatibility with older clients
+    mode: str | None = None
+    agent_id: str | None = None
 
 
 class EditMessagePayload(BaseModel):
     prompt: str
-    model: str = ""
-
-
-class RegeneratePayload(BaseModel):
-    model: str = ""
 
 
 def _undo_from_rowid(conn, task_id: str, min_rowid: int) -> None:
@@ -75,9 +72,6 @@ def _undo_from_rowid(conn, task_id: str, min_rowid: int) -> None:
         """,
         (rem_cnt, rem_cnt, task_id),
     )
-    # Accepted gracefully for backward compatibility with older clients
-    mode: str | None = None
-    agent_id: str | None = None
 
 
 class UpdateTaskPayload(BaseModel):
@@ -100,26 +94,6 @@ class GitCheckoutPayload(BaseModel):
     create: bool = False
 
 
-def _is_private_or_loopback_url(url: str) -> bool:
-    """Allow only http(s) URLs targeting localhost, .local, loopback, or RFC1918 private IPs."""
-    try:
-        parsed = urlparse(url)
-    except Exception:
-        return False
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        return False
-    host = parsed.hostname.lower().strip("[]")
-    if host == "localhost" or host.endswith(".local"):
-        return True
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
-        return False
-    return bool(ip.is_loopback or ip.is_private)
-
-
 def _derive_preview_url(payload: PreviewPayload) -> str:
     raw_url = (payload.url or "").strip().rstrip("/")
     if raw_url:
@@ -128,7 +102,7 @@ def _derive_preview_url(payload: PreviewPayload) -> str:
         parsed = urlparse(raw_url)
         if not parsed.netloc:
             raise HTTPException(status_code=400, detail="Invalid preview URL")
-        if not _is_private_or_loopback_url(raw_url):
+        if not file_policy.is_private_or_loopback_url(raw_url):
             raise HTTPException(
                 status_code=400,
                 detail="Preview URL must target localhost, .local, or a private LAN IP",
@@ -144,7 +118,7 @@ def _derive_preview_url(payload: PreviewPayload) -> str:
     scheme = parsed.scheme if parsed.scheme in ("http", "https") else "http"
     host = parsed.hostname or "127.0.0.1"
     derived = f"{scheme}://{host}:{int(payload.port)}"
-    if not _is_private_or_loopback_url(derived):
+    if not file_policy.is_private_or_loopback_url(derived):
         raise HTTPException(
             status_code=400,
             detail="Preview URL must target localhost, .local, or a private LAN IP",
@@ -449,7 +423,7 @@ async def edit_message_and_rerun(
         user=user,
         task_dict=task_dict,
         prompt=new_prompt,
-        model=payload.model,
+        model="",
         attachments=None,
     )
 
@@ -468,7 +442,6 @@ async def edit_message_and_rerun(
 async def regenerate_message(
     task_id: str,
     message_id: str,
-    payload: RegeneratePayload,
     user: dict = Depends(auth.get_current_user),
 ):
     if run_manager.is_running(task_id):
@@ -506,7 +479,7 @@ async def regenerate_message(
         user=user,
         task_dict=task_dict,
         prompt=prompt,
-        model=payload.model,
+        model="",
         attachments=None,
     )
 

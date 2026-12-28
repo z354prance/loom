@@ -3,7 +3,6 @@
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-import ipaddress
 from urllib.parse import urlparse
 
 import httpx
@@ -16,7 +15,7 @@ from .config import HERMES_DATA_DIR, MEDIA_DIR, STATIC_DIR, ensure_directories
 from .db import get_all_settings, get_db, init_db
 from .providers import openrouter
 from .routes import artifact_routes, auth_routes, chat_routes, knowledge_routes, system_routes
-from .services import scheduler
+from .services import file_policy, scheduler
 
 ALLOWED_HERMES_MEDIA_EXTS = {
     ".png",
@@ -87,26 +86,6 @@ async def csrf_protection_middleware(request: Request, call_next):
                     return JSONResponse({"detail": "CSRF validation failed"}, status_code=403)
     return await call_next(request)
 
-
-def _is_private_or_loopback_url(url: str) -> bool:
-    """Allow only http(s) URLs targeting localhost, .local, loopback, or RFC1918 private IPs (never 169.254/16 or public hosts)."""
-    try:
-        parsed = urlparse(url)
-    except Exception:
-        return False
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        return False
-    host = parsed.hostname.lower().strip("[]")
-    if host == "localhost" or host.endswith(".local"):
-        return True
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
-        return False
-    return bool(ip.is_loopback or ip.is_private)
-
 app.include_router(artifact_routes.router)
 app.include_router(auth_routes.router)
 app.include_router(chat_routes.router)
@@ -146,7 +125,7 @@ async def _proxy_task_preview(task_id: str, path: str, request: Request, user: d
         return JSONResponse({"detail": "No active preview server for this task"}, status_code=404)
 
     upstream = row["preview_url"].strip().rstrip("/")
-    if not _is_private_or_loopback_url(upstream):
+    if not file_policy.is_private_or_loopback_url(upstream):
         return JSONResponse(
             {"detail": "Preview upstream must be localhost, .local, or a private LAN IP"},
             status_code=400,
@@ -162,7 +141,7 @@ async def _proxy_task_preview(task_id: str, path: str, request: Request, user: d
     }
 
     try:
-        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
             resp = await client.request(
                 method=request.method,
                 url=target_url,
@@ -199,6 +178,9 @@ if STATIC_DIR.exists():
 
     @app.get("/{full_path:path}")
     def serve_spa(full_path: str):
+        first_seg = full_path.lstrip("/").split("/", 1)[0]
+        if first_seg in {"api", "preview", "assets"}:
+            return JSONResponse({"detail": "Not found"}, status_code=404)
         candidate = STATIC_DIR / full_path
         if full_path and candidate.exists() and candidate.is_file():
             return FileResponse(str(candidate))

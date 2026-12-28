@@ -2,7 +2,7 @@
 
 **Loom** is a self-hosted AI chat & workspace harness running **natively on an M4 Mac mini** (`uvicorn` on port `8484`), backed by Hermes Agent, Hindsight, oMLX, and a local Obsidian vault.
 
-- **Detached Runs & Prompt Queue:** Turns run in the background so refreshing never interrupts Hermes; queue your next prompt while the current one runs, plus `[edit]`, `[regen]`, `[retry…]`, and `[fork]`.
+- **Detached Runs & Prompt Queue:** Turns run in the background so refreshing never interrupts Hermes; queue your next prompt while the current one runs, plus `[edit]`, `[regen]`, and `[fork]` (model routing stays automatic).
 - **Built-In Knowledge & Read-Only Artifacts:** In-app Obsidian vault browser/editor, Hindsight memory explorer, and a strict read-only artifact/file viewer (`docs/ARTIFACTS_API.md`) with inline `MEDIA:` images, clickable paths, and sandboxed HTML previews.
 - **Live Credits & Spend Tracking:** Tracks OpenRouter balance, per-turn cost, and prompt-cache savings.
 - **Run-Finished Awareness:** Global `N running` indicator, sidebar unread dots, optional browser notifications, and webhook firing on completion.
@@ -33,7 +33,7 @@ cd ~/loom && git pull && npm --prefix frontend run build && launchctl kickstart 
 ## Running Tests
 
 ```bash
-cd ~/loom/backend && .venv/bin/python -m unittest discover -s tests -v
+cd ~/loom && .venv/bin/python -m unittest discover -s backend/tests -v
 ```
 
 ---

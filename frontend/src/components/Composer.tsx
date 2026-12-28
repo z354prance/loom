@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { Attachment, Snippet, SystemStatus, Task } from "../types";
 import { HermesMascot, type MascotMood } from "./HermesMascot";
+import { inferRouteTier } from "./ChatStream";
 
 interface Props {
   sending: boolean;
@@ -193,6 +194,7 @@ export function Composer({
   const balStr = remaining !== null && remaining !== undefined ? `$${remaining.toFixed(2)}` : "--";
   const todayStr = status ? `-$${status.today_spend_usd.toFixed(2)}` : "$0.00";
   const mainModel = status?.hermes.default_model?.split("/").pop() || "hermes";
+  const mainTier = inferRouteTier(status?.hermes.default_model || "");
   const localOnline = status?.m4_mini.online ?? false;
   const localLatency = status?.m4_mini.latency_ms ?? 0;
 
@@ -202,6 +204,7 @@ export function Composer({
       : contextTokens > 16000
         ? "text-amber-400"
         : "text-[#34d399]";
+  const tokLabel = contextTokens > 32000 ? "high" : contextTokens > 16000 ? "med" : "ok";
 
   const canCompact = contextTokens > 400 && !sending && !compacting;
 
@@ -395,7 +398,8 @@ export function Composer({
           <button
             onClick={() => fileRef.current?.click()}
             title="Attach file, PDF, or image"
-            className="text-[#737373] hover:text-[#e5e5e5] transition-colors"
+            aria-label="Attach file, PDF, or image"
+            className="text-[#9ca3af] hover:text-[#e5e5e5] transition-colors"
           >
             [+]
           </button>
@@ -404,7 +408,8 @@ export function Composer({
               type="button"
               onClick={toggleVoice}
               title={recording ? "Stop voice dictation" : "Voice input"}
-              className={recording ? "text-[#f87171] animate-pulse" : "text-[#737373] hover:text-[#e5e5e5]"}
+              aria-label={recording ? "Stop voice dictation" : "Start voice dictation"}
+              className={recording ? "text-[#f87171] animate-pulse" : "text-[#9ca3af] hover:text-[#e5e5e5]"}
             >
               [mic]
             </button>
@@ -415,6 +420,7 @@ export function Composer({
                 <button
                   onClick={submit}
                   title="Queue next prompt"
+                  aria-label="Queue next prompt"
                   className="text-amber-400 hover:text-amber-300 transition-colors"
                 >
                   [queue]
@@ -423,6 +429,7 @@ export function Composer({
               <button
                 onClick={onStop}
                 title="Stop generating"
+                aria-label="Stop generating"
                 className="text-[#f87171] hover:underline"
               >
                 [stop]
@@ -433,7 +440,8 @@ export function Composer({
               onClick={submit}
               disabled={uploading || compacting || (!text.trim() && attachments.length === 0)}
               title="Send (Enter)"
-              className="text-amber-400 hover:text-amber-300 disabled:text-[#404040] transition-colors"
+              aria-label="Send message"
+              className="text-amber-400 hover:text-amber-300 disabled:text-[#666666] transition-colors"
             >
               [send]
             </button>
@@ -442,24 +450,32 @@ export function Composer({
       </div>
 
       {/* Single-line Hermes TUI Bottom Status Bar */}
-      <div className="mt-2 pt-1.5 border-t border-[#141414] flex flex-nowrap items-center justify-between gap-2 text-[11px] text-[#737373] overflow-hidden min-h-[20px]">
+      <div className="mt-2 pt-1.5 border-t border-[#141414] flex flex-nowrap items-center justify-between gap-2 text-xs text-[#9ca3af] overflow-hidden min-h-[22px]">
         <div className="flex flex-nowrap items-center gap-x-2 min-w-0 truncate">
           <span className={`shrink-0 ${compacting ? "text-amber-400" : sending ? "text-amber-300" : "text-[#34d399]"}`}>
             ● {compacting ? "compacting" : sending ? "working" : "ready"}
           </span>
-          <span className="text-[#333333] shrink-0">│</span>
-          <span className="text-[#a3a3a3] truncate">{mainModel}</span>
-          <span className="text-[#333333] shrink-0">│</span>
-          <span className={`tabular-nums shrink-0 ${tokColor}`}>~{formatTok(contextTokens)} tok</span>
+          <span className="text-[#525252] shrink-0" aria-hidden="true">│</span>
+          <span className="text-[#d4d4d4] truncate">{mainModel}</span>
+          {mainTier && (
+            <span className={`hidden sm:inline shrink-0 px-1.5 py-0.5 border text-[11px] leading-none ${mainTier.badgeClass}`}>
+              {mainTier.label}
+            </span>
+          )}
+          <span className="text-[#525252] shrink-0" aria-hidden="true">│</span>
+          <span className={`tabular-nums shrink-0 ${tokColor}`}>
+            ~{formatTok(contextTokens)} tok ({tokLabel})
+          </span>
           <button
             onClick={onCompact}
             disabled={!canCompact}
             title="Summarize this conversation into a fresh, low-token session"
-            className="text-amber-400 hover:text-amber-300 disabled:text-[#404040] transition-colors shrink-0"
+            aria-label="Compact conversation context"
+            className="text-amber-400 hover:text-amber-300 disabled:text-[#666666] transition-colors shrink-0"
           >
             [compact]
           </button>
-          <span className="text-[#333333] hidden sm:inline shrink-0">│</span>
+          <span className="text-[#525252] hidden sm:inline shrink-0" aria-hidden="true">│</span>
           <span className="hidden sm:inline shrink-0">
             omlx {localOnline ? `${localLatency}ms` : "off"}
           </span>
@@ -469,14 +485,16 @@ export function Composer({
           <button
             onClick={onOpenAnalytics}
             title="Open Spend & Cache Savings"
+            aria-label="Open spend and cache savings analytics"
             className="hover:text-[#e5e5e5] transition-colors tabular-nums"
           >
             credits <span className="text-amber-400">{balStr}</span>{" "}
-            <span className="hidden sm:inline text-[#666666]">({todayStr} today)</span>
+            <span className="hidden sm:inline text-[#9ca3af]">({todayStr} today)</span>
           </button>
-          <span className="text-[#333333] hidden sm:inline">│</span>
+          <span className="text-[#525252] hidden sm:inline" aria-hidden="true">│</span>
           <button
             onClick={onOpenCmd}
+            aria-label="Open command palette"
             className="hidden sm:inline hover:text-[#e5e5e5] transition-colors"
           >
             ⌘K
