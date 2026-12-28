@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import agent
+from . import agent, scheduler
 
 CLEANUP_DELAY_SECONDS = 60.0
 
@@ -13,9 +13,12 @@ CLEANUP_DELAY_SECONDS = 60.0
 @dataclass
 class ActiveRun:
     task_id: str
+    user_id: str = ""
+    task_title: str = "Task"
     events: list[dict[str, Any]] = field(default_factory=list)
     subscribers: set[asyncio.Queue[dict[str, Any] | None]] = field(default_factory=set)
     finished: bool = False
+    cancelled: bool = False
     task: asyncio.Task[None] | None = None
 
 
@@ -46,6 +49,7 @@ async def _runner(
     model: str,
     attachments: list[dict[str, Any]] | None,
 ) -> None:
+    preview = ""
     try:
         async for ev in agent.run_turn_stream(
             user=user,
@@ -54,14 +58,20 @@ async def _runner(
             model=model,
             attachments=attachments,
         ):
+            if ev.get("type") == "delta" and len(preview) < 280:
+                preview += str(ev.get("content") or "")
             _broadcast(run, ev)
     except asyncio.CancelledError:
+        run.cancelled = True
         _broadcast(run, {"type": "error", "message": "Generation stopped"})
     except Exception as exc:
         _broadcast(run, {"type": "error", "message": str(exc)})
     finally:
         run.finished = True
         _broadcast(run, None)
+        if not run.cancelled:
+            body = preview.strip()[:280] or "Turn completed."
+            asyncio.create_task(scheduler.send_webhook(f"Loom · {run.task_title}", body))
         asyncio.create_task(_cleanup_later(run.task_id, run))
 
 
@@ -72,6 +82,14 @@ def get_run(task_id: str) -> ActiveRun | None:
 def is_running(task_id: str) -> bool:
     run = _runs.get(task_id)
     return bool(run and not run.finished)
+
+
+def list_running_task_ids(user_id: str) -> list[str]:
+    return [
+        tid
+        for tid, run in _runs.items()
+        if not run.finished and (not run.user_id or run.user_id == user_id)
+    ]
 
 
 def start_run(
@@ -86,7 +104,11 @@ def start_run(
     existing = _runs.get(task_id)
     if existing and not existing.finished:
         return existing
-    run = ActiveRun(task_id=task_id)
+    run = ActiveRun(
+        task_id=task_id,
+        user_id=str(user.get("id") or ""),
+        task_title=str(task_dict.get("title") or "Task"),
+    )
     _runs[task_id] = run
     run.task = asyncio.create_task(
         _runner(run, user, task_dict, prompt, model, attachments)
@@ -99,6 +121,7 @@ def stop_run(task_id: str) -> bool:
     run = _runs.get(task_id)
     if not run or run.finished or not run.task:
         return False
+    run.cancelled = True
     run.task.cancel()
     return True
 

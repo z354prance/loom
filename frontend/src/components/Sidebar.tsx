@@ -7,6 +7,8 @@ interface Props {
   projects: Project[];
   activeTaskId: string | null;
   status: SystemStatus | null;
+  runningTaskIds?: string[];
+  unreadTaskIds?: Record<string, boolean>;
   onSelectTask: (id: string) => void;
   onNewTask: (projectId?: string | null) => void;
   onRenameTask: (id: string, title: string) => void;
@@ -26,6 +28,8 @@ export function Sidebar({
   projects,
   activeTaskId,
   status,
+  runningTaskIds = [],
+  unreadTaskIds = {},
   onSelectTask,
   onNewTask,
   onRenameTask,
@@ -140,8 +144,13 @@ export function Sidebar({
             : "text-[#888888] hover:text-[#e5e5e5] hover:bg-white/[0.03] border-l-2 border-transparent"
         }`}
       >
-        <span className={`truncate min-w-0 ${isArchived ? "opacity-60" : ""}`}>
-          {task.title}
+        <span className={`truncate min-w-0 flex items-center gap-1.5 ${isArchived ? "opacity-60" : ""}`}>
+          {runningTaskIds.includes(task.id) ? (
+            <span className="text-amber-400 animate-pulse shrink-0" title="Running">●</span>
+          ) : unreadTaskIds[task.id] ? (
+            <span className="text-[#34d399] shrink-0" title="Finished">●</span>
+          ) : null}
+          <span className="truncate">{task.title}</span>
         </span>
 
         <div className="flex items-center gap-1 shrink-0 text-[10px]">

@@ -24,7 +24,7 @@ from ..config import (
 )
 from ..db import get_all_settings, get_db, set_setting
 from ..providers import hermes, local_m4, openrouter
-from ..services import scheduler
+from ..services import run_manager, scheduler
 
 router = APIRouter(prefix="/api", tags=["system"])
 
@@ -123,6 +123,7 @@ async def system_status(user: dict = Depends(auth.get_current_user)):
     or_daily = float(key_usage.get("usage_daily") or 0.0)
     today_spend_usd = round(max(local_today_spend, or_daily), 4)
 
+    running_ids = run_manager.list_running_task_ids(user["id"])
     return {
         "credits": credits,
         "today_spend_usd": today_spend_usd,
@@ -130,6 +131,8 @@ async def system_status(user: dict = Depends(auth.get_current_user)):
         "m4_mini": m4,
         "hindsight": hindsight_status,
         "obsidian": obsidian_status,
+        "running_task_ids": running_ids,
+        "running_count": len(running_ids),
     }
 
 

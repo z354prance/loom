@@ -45,6 +45,15 @@ export default function App() {
   const [viewerTarget, setViewerTarget] = useState<ViewerTarget | null>(null);
   const [artifacts, setArtifacts] = useState<SessionArtifact[]>([]);
   const [queuedByTask, setQueuedByTask] = useState<Record<string, { prompt: string; attachments: Attachment[] }[]>>({});
+  const [unreadTaskIds, setUnreadTaskIds] = useState<Record<string, boolean>>({});
+  const [notifyEnabled, setNotifyEnabled] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem("loom_notify_enabled") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const prevRunningRef = useRef<string[]>([]);
   const prevSendingRef = useRef(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
@@ -341,6 +350,68 @@ export default function App() {
   const handleOpenFile = useCallback((absPath: string) => {
     setViewerTarget({ type: "path", path: absPath });
   }, []);
+
+  const handleToggleNotify = useCallback(() => {
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      showToast("Browser notifications not supported");
+      return;
+    }
+    if (notifyEnabled) {
+      setNotifyEnabled(false);
+      try { window.localStorage.setItem("loom_notify_enabled", "0"); } catch {}
+      showToast("Notifications disabled");
+      return;
+    }
+    if (Notification.permission === "granted") {
+      setNotifyEnabled(true);
+      try { window.localStorage.setItem("loom_notify_enabled", "1"); } catch {}
+      showToast("Notifications enabled");
+    } else if (Notification.permission !== "denied") {
+      Notification.requestPermission().then((perm) => {
+        if (perm === "granted") {
+          setNotifyEnabled(true);
+          try { window.localStorage.setItem("loom_notify_enabled", "1"); } catch {}
+          showToast("Notifications enabled");
+        } else {
+          showToast("Notification permission denied");
+        }
+      });
+    } else {
+      showToast("Notifications blocked in browser settings");
+    }
+  }, [notifyEnabled, showToast]);
+
+  // Detect background runs finishing -> unread dot + optional browser Notification
+  useEffect(() => {
+    const current = status?.running_task_ids || [];
+    const prev = prevRunningRef.current;
+    const finished = prev.filter((id) => !current.includes(id));
+    prevRunningRef.current = current;
+    if (finished.length === 0) return;
+    for (const id of finished) {
+      const isViewing = id === activeTaskId && !document.hidden;
+      if (!isViewing) {
+        setUnreadTaskIds((u) => ({ ...u, [id]: true }));
+        if (notifyEnabled && typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+          const title = tasks.find((t) => t.id === id)?.title || "Task";
+          try {
+            new Notification("Loom · Run finished", { body: title });
+          } catch {}
+        }
+      }
+    }
+  }, [status?.running_task_ids, activeTaskId, notifyEnabled, tasks]);
+
+  // Poll /api/status faster while runs are active
+  useEffect(() => {
+    if (!authState.authenticated) return;
+    const activeCount = status?.running_count || 0;
+    const intervalMs = activeCount > 0 || sending ? 5000 : 20000;
+    const id = window.setInterval(() => {
+      refreshStatus();
+    }, intervalMs);
+    return () => window.clearInterval(id);
+  }, [authState.authenticated, status?.running_count, sending, refreshStatus]);
 
   const handleEditMessage = useCallback(
     async (msgId: string, prompt: string) => {
@@ -731,6 +802,11 @@ export default function App() {
         canvasOpen={canvasOpen}
         canExport={messages.length > 0}
         artifactCount={artifacts.length}
+        runningCount={status?.running_count || 0}
+        notifyEnabled={notifyEnabled}
+        onToggleNotify={
+          typeof window !== "undefined" && "Notification" in window ? handleToggleNotify : undefined
+        }
         onToggleSidebar={() => setSidebarOpen((v) => !v)}
         onToggleCanvas={() => {
           setCanvasTab("preview");
@@ -757,7 +833,15 @@ export default function App() {
           projects={projects}
           activeTaskId={activeTaskId}
           status={status}
+          runningTaskIds={status?.running_task_ids || []}
+          unreadTaskIds={unreadTaskIds}
           onSelectTask={(id) => {
+            setUnreadTaskIds((u) => {
+              if (!u[id]) return u;
+              const next = { ...u };
+              delete next[id];
+              return next;
+            });
             setActiveTaskId(id);
             loadTaskDetail(id);
             if (window.innerWidth < 768) setSidebarOpen(false);

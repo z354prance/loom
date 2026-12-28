@@ -6,6 +6,9 @@ interface Props {
   canvasOpen: boolean;
   canExport: boolean;
   artifactCount?: number;
+  runningCount?: number;
+  notifyEnabled?: boolean;
+  onToggleNotify?: () => void;
   onToggleSidebar: () => void;
   onToggleCanvas: () => void;
   onOpenPreview: () => void;
@@ -22,6 +25,9 @@ export function TopHud({
   canvasOpen,
   canExport,
   artifactCount = 0,
+  runningCount = 0,
+  notifyEnabled = false,
+  onToggleNotify,
   onToggleSidebar,
   onToggleCanvas,
   onOpenPreview,
@@ -82,6 +88,26 @@ export function TopHud({
             className="hidden sm:inline text-[#737373] hover:text-[#e5e5e5] transition-colors"
           >
             [export]
+          </button>
+        )}
+        {runningCount > 0 && (
+          <span
+            className="text-amber-400 flex items-center gap-1 shrink-0 tabular-nums"
+            title={`${runningCount} task(s) running`}
+          >
+            <span className="animate-pulse">●</span>
+            <span>{runningCount} running</span>
+          </span>
+        )}
+        {onToggleNotify && (
+          <button
+            onClick={onToggleNotify}
+            title="Toggle browser completion notifications"
+            className={`hidden sm:inline transition-colors ${
+              notifyEnabled ? "text-[#34d399]" : "text-[#737373] hover:text-[#e5e5e5]"
+            }`}
+          >
+            [notify: {notifyEnabled ? "on" : "off"}]
           </button>
         )}
         {artifactCount > 0 && onOpenArtifacts && (

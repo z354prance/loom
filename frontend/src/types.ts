@@ -92,6 +92,8 @@ export interface SystemStatus {
     note_count: number;
     vault_name: string;
   };
+  running_task_ids?: string[];
+  running_count?: number;
 }
 
 export interface SpendAnalytics {
