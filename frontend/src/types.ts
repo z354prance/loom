@@ -125,6 +125,7 @@ export interface AppSettings {
   hindsight_api_url?: string;
   obsidian_url: string;
   obsidian_vault_path?: string;
+  artifact_extra_roots?: string[];
   local_url: string;
   local_model: string;
   soft_task_cap_usd: number;
@@ -175,4 +176,31 @@ export interface HindsightMemoryItem {
   created_at?: string;
   updated_at?: string;
   edited_at?: string;
+}
+
+export type ArtifactViewerKind = "markdown" | "text" | "image" | "pdf" | "html" | "download";
+
+export interface FsFileMeta {
+  path: string;
+  name: string;
+  content_type: string;
+  viewer_kind: ArtifactViewerKind;
+  size_bytes: number;
+  modified_at?: string;
+  raw_url: string;
+  text?: string | null;
+}
+
+export interface SessionArtifact {
+  id: string;
+  task_id: string;
+  title: string;
+  content_type: string;
+  viewer_kind: ArtifactViewerKind;
+  source_path: string;
+  size_bytes: number;
+  created_at: string;
+  raw_url: string;
+  name?: string;
+  text?: string | null;
 }

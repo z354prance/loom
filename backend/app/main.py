@@ -13,7 +13,7 @@ from . import auth
 from .config import HERMES_DATA_DIR, MEDIA_DIR, STATIC_DIR, ensure_directories
 from .db import get_all_settings, get_db, init_db
 from .providers import openrouter
-from .routes import auth_routes, chat_routes, knowledge_routes, system_routes
+from .routes import artifact_routes, auth_routes, chat_routes, knowledge_routes, system_routes
 from .services import scheduler
 
 ALLOWED_HERMES_MEDIA_EXTS = {
@@ -65,6 +65,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Loom", version="2.0.0-thin", lifespan=lifespan)
 
+app.include_router(artifact_routes.router)
 app.include_router(auth_routes.router)
 app.include_router(chat_routes.router)
 app.include_router(knowledge_routes.router)

@@ -5,9 +5,11 @@ interface Props {
   activeProject: Project | null;
   canvasOpen: boolean;
   canExport: boolean;
+  artifactCount?: number;
   onToggleSidebar: () => void;
   onToggleCanvas: () => void;
   onOpenPreview: () => void;
+  onOpenArtifacts?: () => void;
   onOpenProjectMemory: (project: Project) => void;
   onExport: () => void;
   onOpenSettings: () => void;
@@ -19,9 +21,11 @@ export function TopHud({
   activeProject,
   canvasOpen,
   canExport,
+  artifactCount = 0,
   onToggleSidebar,
   onToggleCanvas,
   onOpenPreview,
+  onOpenArtifacts,
   onOpenProjectMemory,
   onExport,
   onOpenSettings,
@@ -78,6 +82,15 @@ export function TopHud({
             className="hidden sm:inline text-[#737373] hover:text-[#e5e5e5] transition-colors"
           >
             [export]
+          </button>
+        )}
+        {artifactCount > 0 && onOpenArtifacts && (
+          <button
+            onClick={onOpenArtifacts}
+            title="View session artifacts"
+            className="text-amber-300 hover:text-amber-200 transition-colors"
+          >
+            [artifacts ({artifactCount})]
           </button>
         )}
         <button

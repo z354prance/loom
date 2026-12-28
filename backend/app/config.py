@@ -9,6 +9,7 @@ DB_PATH = DATA_DIR / "loom.db"
 PROJECTS_DIR = DATA_DIR / "projects"
 WORKSPACES_DIR = DATA_DIR / "workspaces"
 MEDIA_DIR = DATA_DIR / "media"
+ARTIFACTS_DIR = DATA_DIR / "artifacts"
 BACKUPS_DIR = DATA_DIR / "backups"
 
 STATIC_DIR = Path(os.getenv("LOOM_STATIC_DIR", str(BASE_DIR / "frontend" / "dist")))
@@ -48,6 +49,17 @@ DEFAULT_SNIPPETS = [
     {"command": "vault", "label": "Save to Obsidian", "prompt": f"Write a clean structured Markdown summary to {DEFAULT_OBSIDIAN_VAULT_PATH.rstrip('/')}/ with:"},
 ]
 
+ARTIFACT_MAX_FILE_BYTES = int(os.getenv("LOOM_ARTIFACT_MAX_BYTES", str(5 * 1024 * 1024)))
+ARTIFACT_MAX_PER_SESSION = int(os.getenv("LOOM_ARTIFACT_MAX_PER_SESSION", "50"))
+ARTIFACT_READ_TIMEOUT_S = float(os.getenv("LOOM_ARTIFACT_READ_TIMEOUT_S", "5.0"))
+
+_raw_extra_roots = os.getenv("LOOM_ARTIFACT_EXTRA_ROOTS", "").strip()
+DEFAULT_ARTIFACT_EXTRA_ROOTS: list[str] = (
+    [p.strip() for p in _raw_extra_roots.split(",") if p.strip()]
+    if _raw_extra_roots
+    else [str(HERMES_DATA_DIR)]
+)
+
 DEFAULT_SETTINGS = {
     "openrouter_api_key": DEFAULT_OPENROUTER_KEY,
     "hermes_url": DEFAULT_HERMES_URL,
@@ -60,6 +72,7 @@ DEFAULT_SETTINGS = {
     "soft_task_cap_usd": 0.50,
     "auto_compact_tokens": DEFAULT_AUTO_COMPACT_TOKENS,
     "obsidian_vault_path": DEFAULT_OBSIDIAN_VAULT_PATH,
+    "artifact_extra_roots": DEFAULT_ARTIFACT_EXTRA_ROOTS,
     "snippets": DEFAULT_SNIPPETS,
     "webhook_url": "",
     "last_db_backup": None,
@@ -69,5 +82,5 @@ DEFAULT_SETTINGS = {
 
 def ensure_directories() -> None:
     """Create persistent data directories on startup."""
-    for d in (DATA_DIR, PROJECTS_DIR, WORKSPACES_DIR, MEDIA_DIR, BACKUPS_DIR):
+    for d in (DATA_DIR, PROJECTS_DIR, WORKSPACES_DIR, MEDIA_DIR, ARTIFACTS_DIR, BACKUPS_DIR):
         d.mkdir(parents=True, exist_ok=True)

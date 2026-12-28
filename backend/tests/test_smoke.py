@@ -233,6 +233,111 @@ class ThinLoomSmokeTests(unittest.TestCase):
             self.assertEqual(r.status_code, 200)
             self.assertEqual(r.json()["banks"][0]["id"], "personal")
 
+    def test_artifact_and_file_viewer_policy(self):
+        import os
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as root_dir, tempfile.TemporaryDirectory() as outside_dir:
+            root = Path(root_dir)
+            outside = Path(outside_dir)
+
+            # Configure allowlist to temp root only
+            self.client.put(
+                "/api/settings",
+                json={"obsidian_vault_path": str(root), "artifact_extra_roots": []},
+            )
+
+            # A9: Capabilities endpoint
+            cap = self.client.get("/api/capabilities")
+            self.assertEqual(cap.status_code, 200)
+            cj = cap.json()
+            self.assertTrue(cj["inline_images"])
+            self.assertTrue(cj["html_sandbox"])
+            self.assertTrue(cj["read_only"])
+            self.assertIn(str(root.resolve()), cj["allowed_roots"])
+
+            # A1: Valid PNG inline image
+            png = root / "sketch.png"
+            png.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
+            r = self.client.get("/api/fs/raw", params={"path": str(png), "inline_image": 1})
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.headers.get("content-type"), "image/png")
+            self.assertEqual(r.headers.get("x-content-type-options"), "nosniff")
+
+            # Non-image rejected with 415 when inline_image=1
+            md = root / "report.md"
+            md.write_text("# Report\nAll good.", encoding="utf-8")
+            self.assertEqual(
+                self.client.get("/api/fs/raw", params={"path": str(md), "inline_image": 1}).status_code,
+                415,
+            )
+
+            # A2: Allowed markdown opens via /api/fs/meta
+            meta = self.client.get("/api/fs/meta", params={"path": str(md)})
+            self.assertEqual(meta.status_code, 200)
+            self.assertEqual(meta.json()["viewer_kind"], "markdown")
+
+            # Binary/unknown file sniffs as download attachment (C5)
+            blob = root / "data.bin"
+            blob.write_bytes(b"\x00\x01\x02\x03\xff")
+            rb = self.client.get("/api/fs/raw", params={"path": str(blob)})
+            self.assertEqual(rb.status_code, 200)
+            self.assertIn("attachment", rb.headers.get("content-disposition", ""))
+
+            # A3: Outside every root refused clearly
+            secret_out = outside / "note.txt"
+            secret_out.write_text("outside", encoding="utf-8")
+            self.assertEqual(self.client.get("/api/fs/meta", params={"path": str(secret_out)}).status_code, 403)
+
+            # A4: Symlink escape refused (when OS allows symlink creation)
+            try:
+                link = root / "escape.txt"
+                os.symlink(secret_out, link)
+                self.assertEqual(self.client.get("/api/fs/meta", params={"path": str(link)}).status_code, 403)
+            except OSError:
+                pass
+
+            # A5: .. traversal refused before resolution
+            self.assertEqual(
+                self.client.get("/api/fs/meta", params={"path": f"{root}/../outside.txt"}).status_code,
+                403,
+            )
+
+            # A6: Credential-shaped paths refused with explicit message
+            for bad_name in (".env", ".hindsight.env", "credentials.json", "id_ed25519", "server.pem", "api.key", "my_secret.txt"):
+                bad = root / bad_name
+                bad.write_text("nope", encoding="utf-8")
+                resp = self.client.get("/api/fs/meta", params={"path": str(bad)})
+                self.assertEqual(resp.status_code, 403, msg=bad_name)
+                self.assertIn("credential", resp.json()["detail"].lower())
+
+            # A7 + R4 + R7: HTML artifact handoff, sandbox CSP header, and newest-first list
+            task_id = self.client.post("/api/tasks", json={"title": "Artifact Test"}).json()["id"]
+            a1 = self.client.post(
+                "/api/artifacts",
+                json={"task_id": task_id, "title": "Older Note", "content": "hello"},
+            )
+            self.assertEqual(a1.status_code, 200)
+            a2 = self.client.post(
+                "/api/artifacts",
+                json={
+                    "session_id": f"loom-{task_id}",
+                    "title": "Dashboard.html",
+                    "content": "<!doctype html><html><body><h1>Hi</h1><script>1+1</script></body></html>",
+                },
+            )
+            self.assertEqual(a2.status_code, 200)
+            art_id = a2.json()["id"]
+            raw_html = self.client.get(f"/api/artifacts/{art_id}/raw")
+            self.assertEqual(raw_html.status_code, 200)
+            self.assertEqual(raw_html.headers.get("content-security-policy"), "sandbox allow-scripts")
+            self.assertNotIn("allow-same-origin", raw_html.headers.get("content-security-policy", ""))
+
+            items = self.client.get(f"/api/tasks/{task_id}/artifacts").json()
+            self.assertEqual(len(items), 2)
+            self.assertEqual(items[0]["title"], "Dashboard.html")
+
 
 if __name__ == "__main__":
     unittest.main()

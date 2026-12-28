@@ -2,15 +2,16 @@
 
 import hashlib
 import hmac
+import os
 import secrets
 import time
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import Cookie, HTTPException, Response, status
+from fastapi import Cookie, HTTPException, Request, Response, status
 
 from .config import SESSION_COOKIE_NAME, SESSION_TTL_SECONDS
-from .db import get_db
+from .db import get_all_settings, get_db
 
 
 def _hash_password(password: str, salt: bytes | None = None) -> str:
@@ -113,3 +114,41 @@ def get_current_user(loom_session: str | None = Cookie(default=None)) -> dict:
         "role": row["role"],
         "user_profile": row["user_profile"],
     }
+
+
+def get_current_user_or_agent(
+    request: Request,
+    loom_session: str | None = Cookie(default=None),
+) -> dict:
+    """Accept either a valid loom_session cookie or a Bearer token (LOOM_ARTIFACT_TOKEN / hermes_api_key)."""
+    if loom_session:
+        return get_current_user(loom_session)
+
+    auth_hdr = request.headers.get("authorization", "")
+    if auth_hdr.lower().startswith("bearer "):
+        provided = auth_hdr[7:].strip()
+        if provided:
+            env_token = os.getenv("LOOM_ARTIFACT_TOKEN", "").strip()
+            cfg_token = str(get_all_settings().get("hermes_api_key") or "").strip()
+            valid = (env_token and hmac.compare_digest(provided, env_token)) or (
+                cfg_token and hmac.compare_digest(provided, cfg_token)
+            )
+            if valid:
+                with get_db() as conn:
+                    row = conn.execute(
+                        "SELECT id, username, role, user_profile FROM users WHERE role = 'admin' ORDER BY created_at ASC LIMIT 1"
+                    ).fetchone()
+                    if not row:
+                        row = conn.execute(
+                            "SELECT id, username, role, user_profile FROM users ORDER BY created_at ASC LIMIT 1"
+                        ).fetchone()
+                if row:
+                    return {
+                        "id": row["id"],
+                        "username": row["username"],
+                        "role": row["role"],
+                        "user_profile": row["user_profile"],
+                    }
+                return {"id": "agent", "username": "hermes", "role": "admin", "user_profile": ""}
+
+    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")

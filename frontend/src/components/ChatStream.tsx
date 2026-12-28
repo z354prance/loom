@@ -27,6 +27,7 @@ interface Props {
   onPokeCompanion?: () => void;
   onDoubleClickCompanion?: () => void;
   onCopy: (text: string) => void;
+  onOpenFile?: (absPath: string) => void;
 }
 
 function approxTokens(text: string): number {
@@ -60,7 +61,8 @@ export function ChatStream({
   companionLabel = "",
   onPokeCompanion,
   onDoubleClickCompanion,
-  onCopy
+  onCopy,
+  onOpenFile
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastUserMsgRef = useRef<HTMLDivElement>(null);
@@ -341,7 +343,7 @@ export function ChatStream({
                     <span className="hidden sm:block flex-1 border-t border-[#1f1f1f]" />
                   </summary>
                   <div className="mt-2 p-3 border border-[#1f1f1f] bg-[#050505] text-xs text-[#a3a3a3] overflow-x-auto">
-                    <MarkdownContent content={msg.content} />
+                    <MarkdownContent content={msg.content} onOpenFile={onOpenFile} />
                   </div>
                 </details>
               </div>
@@ -407,7 +409,7 @@ export function ChatStream({
 
               {/* Left-rail Hermes Response */}
               <div className="border-l-2 border-amber-500/55 pl-3.5 space-y-2.5">
-                <MarkdownContent content={msg.content} />
+                <MarkdownContent content={msg.content} onOpenFile={onOpenFile} />
 
                 <div className="flex flex-wrap items-center gap-3 pt-0.5 text-[11px] text-[#666666]">
                   <span className="inline-flex items-center gap-1.5">
@@ -473,7 +475,7 @@ export function ChatStream({
             <div className="border-l-2 border-amber-500/75 pl-3.5">
               {streamingText ? (
                 <div className="relative">
-                  <MarkdownContent content={streamingText} />
+                  <MarkdownContent content={streamingText} onOpenFile={onOpenFile} />
                   <span className="stream-caret" />
                 </div>
               ) : (

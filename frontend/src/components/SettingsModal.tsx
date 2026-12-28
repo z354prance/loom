@@ -38,6 +38,7 @@ export function SettingsModal({
   const [hindsightApiUrl, setHindsightApiUrl] = useState("http://127.0.0.1:8888");
   const [obsidianUrl, setObsidianUrl] = useState("obsidian://open?vault=vault");
   const [obsidianVaultPath, setObsidianVaultPath] = useState("/Users/jerrybrewer/Obsidian/vault");
+  const [extraRootsText, setExtraRootsText] = useState("");
   const [localUrl, setLocalUrl] = useState("http://127.0.0.1:8000/v1");
   const [localModel, setLocalModel] = useState("Qwen3.5-9B-8bit");
   const [softCap, setSoftCap] = useState("0.50");
@@ -69,6 +70,7 @@ export function SettingsModal({
       setHindsightApiUrl(s.hindsight_api_url || "http://127.0.0.1:8888");
       setObsidianUrl(s.obsidian_url || "obsidian://open?vault=vault");
       setObsidianVaultPath(s.obsidian_vault_path || "/Users/jerrybrewer/Obsidian/vault");
+      setExtraRootsText(Array.isArray(s.artifact_extra_roots) ? s.artifact_extra_roots.join("\n") : "");
       setLocalUrl(s.local_url || "http://127.0.0.1:8000/v1");
       setLocalModel(s.local_model || "Qwen3.5-9B-8bit");
       setSoftCap(String(s.soft_task_cap_usd ?? 0.5));
@@ -106,6 +108,10 @@ export function SettingsModal({
         hindsight_api_url: hindsightApiUrl.trim(),
         obsidian_url: obsidianUrl.trim(),
         obsidian_vault_path: obsidianVaultPath.trim(),
+        artifact_extra_roots: extraRootsText
+          .split("\n")
+          .map((l) => l.trim())
+          .filter(Boolean),
         local_url: localUrl.trim(),
         local_model: localModel.trim(),
         soft_task_cap_usd: capVal,
@@ -298,6 +304,18 @@ export function SettingsModal({
                     className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-mono focus:outline-none focus:border-[var(--primary)]"
                   />
                 </div>
+              </div>
+
+              <div className="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-1.5">
+                <label className="font-semibold">Extra Allowed Read-Only Roots (File Viewer)</label>
+                <textarea
+                  rows={2}
+                  value={extraRootsText}
+                  onChange={(e) => setExtraRootsText(e.target.value)}
+                  placeholder="/Users/jerrybrewer/.hermes"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] font-mono focus:outline-none focus:border-[var(--primary)] resize-none"
+                />
+                <div className="text-[11px] text-[var(--muted-foreground)]">One absolute directory path per line. The Obsidian vault is always included.</div>
               </div>
 
               <div className="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-1.5">

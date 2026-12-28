@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from .. import auth
 from ..config import (
     BACKUPS_DIR,
+    DEFAULT_ARTIFACT_EXTRA_ROOTS,
     DEFAULT_AUTO_COMPACT_TOKENS,
     DEFAULT_HERMES_URL,
     DEFAULT_HINDSIGHT_API_URL,
@@ -40,6 +41,7 @@ class SettingsPatch(BaseModel):
     soft_task_cap_usd: float | None = None
     auto_compact_tokens: int | None = None
     obsidian_vault_path: str | None = None
+    artifact_extra_roots: list[str] | None = None
     webhook_url: str | None = None
 
 
@@ -148,6 +150,7 @@ def read_settings(user: dict = Depends(auth.get_current_user)):
         "soft_task_cap_usd": s.get("soft_task_cap_usd", 0.50),
         "auto_compact_tokens": s.get("auto_compact_tokens", DEFAULT_AUTO_COMPACT_TOKENS),
         "obsidian_vault_path": s.get("obsidian_vault_path", DEFAULT_OBSIDIAN_VAULT_PATH),
+        "artifact_extra_roots": s.get("artifact_extra_roots", DEFAULT_ARTIFACT_EXTRA_ROOTS),
         "webhook_url": s.get("webhook_url", ""),
         "last_catalog_sync": s.get("last_catalog_sync"),
         "openrouter_api_key": "",
@@ -304,6 +307,7 @@ def export_backup(user: dict = Depends(auth.get_current_user)):
             "hindsight_api_url": settings.get("hindsight_api_url", DEFAULT_HINDSIGHT_API_URL),
             "obsidian_url": settings.get("obsidian_url", DEFAULT_OBSIDIAN_URL),
             "obsidian_vault_path": settings.get("obsidian_vault_path", DEFAULT_OBSIDIAN_VAULT_PATH),
+            "artifact_extra_roots": settings.get("artifact_extra_roots", DEFAULT_ARTIFACT_EXTRA_ROOTS),
             "local_url": settings.get("local_url", DEFAULT_OLLAMA_URL),
             "local_model": settings.get("local_model", DEFAULT_LOCAL_MODEL),
             "soft_task_cap_usd": settings.get("soft_task_cap_usd", 0.5),
@@ -324,6 +328,7 @@ def import_backup(payload: BackupImportPayload, user: dict = Depends(auth.get_cu
             "hindsight_api_url",
             "obsidian_url",
             "obsidian_vault_path",
+            "artifact_extra_roots",
             "local_url",
             "local_model",
             "soft_task_cap_usd",

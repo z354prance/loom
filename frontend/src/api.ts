@@ -1,12 +1,14 @@
 import type {
   AppSettings,
   Attachment,
+  FsFileMeta,
   HindsightBank,
   HindsightMemoryItem,
   Message,
   ObsidianFileContent,
   ObsidianFileItem,
   Project,
+  SessionArtifact,
   Snippet,
   SpendAnalytics,
   SystemStatus,
@@ -250,5 +252,12 @@ export const api = {
     req<{ ok: boolean; id: string }>(
       `/api/hindsight/memories/${encodeURIComponent(memoryId)}?bank=${encodeURIComponent(bank)}`,
       { method: "DELETE" }
-    )
+    ),
+
+  getFsMeta: (path: string) =>
+    req<FsFileMeta>(`/api/fs/meta?path=${encodeURIComponent(path)}`),
+  listTaskArtifacts: (taskId: string) =>
+    req<SessionArtifact[]>(`/api/tasks/${encodeURIComponent(taskId)}/artifacts`),
+  getArtifactMeta: (artifactId: string) =>
+    req<SessionArtifact>(`/api/artifacts/${encodeURIComponent(artifactId)}`)
 };

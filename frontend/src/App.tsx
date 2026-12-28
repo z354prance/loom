@@ -5,13 +5,14 @@ import { CanvasPane } from "./components/CanvasPane";
 import { ChatStream, inferMessageMood } from "./components/ChatStream";
 import { CommandPalette, type CommandItem } from "./components/CommandPalette";
 import { Composer } from "./components/Composer";
+import { FileViewerModal, type ViewerTarget } from "./components/FileViewerModal";
 import type { MascotMood } from "./components/HermesMascot";
 import { KnowledgeModal } from "./components/KnowledgeModal";
 import { ProjectMemoryModal } from "./components/ProjectMemoryModal";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { TopHud } from "./components/TopHud";
-import type { Attachment, LiveToolCall, Message, Project, SystemStatus, Task } from "./types";
+import type { Attachment, LiveToolCall, Message, Project, SessionArtifact, SystemStatus, Task } from "./types";
 
 export default function App() {
   const [authState, setAuthState] = useState<{ checked: boolean; needsSetup: boolean; authenticated: boolean; role: string }>({
@@ -40,6 +41,9 @@ export default function App() {
 
   const [sidebarOpen, setSidebarOpen] = useState(window.innerWidth >= 768);
   const [canvasOpen, setCanvasOpen] = useState(false);
+  const [canvasTab, setCanvasTab] = useState<"preview" | "artifacts" | "files" | "git">("preview");
+  const [viewerTarget, setViewerTarget] = useState<ViewerTarget | null>(null);
+  const [artifacts, setArtifacts] = useState<SessionArtifact[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [knowledgeTab, setKnowledgeTab] = useState<"obsidian" | "hindsight" | null>(null);
@@ -602,6 +606,14 @@ export default function App() {
     showToast("Exported chat to Markdown");
   }
 
+  useEffect(() => {
+    if (!activeTaskId || !authState.authenticated) {
+      setArtifacts([]);
+      return;
+    }
+    api.listTaskArtifacts(activeTaskId).then(setArtifacts).catch(() => setArtifacts([]));
+  }, [activeTaskId, sending, authState.authenticated]);
+
   const commands: CommandItem[] = [
     { label: "New Task", hint: "Task", run: () => handleNewTask(null) },
     { label: "Compact Current Session (/compact)", hint: "Tokens", run: () => handleCompact(false) },
@@ -634,9 +646,20 @@ export default function App() {
         activeProject={activeProject}
         canvasOpen={canvasOpen}
         canExport={messages.length > 0}
+        artifactCount={artifacts.length}
         onToggleSidebar={() => setSidebarOpen((v) => !v)}
-        onToggleCanvas={() => setCanvasOpen((v) => !v)}
-        onOpenPreview={() => setCanvasOpen(true)}
+        onToggleCanvas={() => {
+          setCanvasTab("preview");
+          setCanvasOpen((v) => !v);
+        }}
+        onOpenPreview={() => {
+          setCanvasTab("preview");
+          setCanvasOpen(true);
+        }}
+        onOpenArtifacts={() => {
+          setCanvasTab("artifacts");
+          setCanvasOpen(true);
+        }}
         onOpenProjectMemory={(p) => setMemoryProject(p)}
         onExport={exportMarkdown}
         onOpenSettings={() => { setSettingsTab("general"); setSettingsOpen(true); }}
@@ -708,6 +731,7 @@ export default function App() {
               showToast("Copied to clipboard");
               triggerReaction("happy", "copied!", 1600);
             }}
+            onOpenFile={(absPath) => setViewerTarget({ type: "path", path: absPath })}
           />
 
           {activeTask && activeTask.total_cost_usd >= softCap && !dismissedCaps[activeTask.id] && (
@@ -764,6 +788,9 @@ export default function App() {
           taskId={activeTaskId}
           canvasJson={activeTask?.canvas_json || '{"type":"none"}'}
           previewUrl={activeTask?.preview_url || ""}
+          artifacts={artifacts}
+          initialTab={canvasTab}
+          onOpenArtifact={(artifact) => setViewerTarget({ type: "artifact", artifact })}
           onPreviewChanged={(updatedTask) => {
             setTasks((prev) => prev.map((t) => (t.id === updatedTask.id ? updatedTask : t)));
           }}
@@ -816,6 +843,13 @@ export default function App() {
         tab={knowledgeTab}
         onChangeTab={setKnowledgeTab}
         onClose={() => setKnowledgeTab(null)}
+        onToast={showToast}
+      />
+
+      <FileViewerModal
+        target={viewerTarget}
+        onOpenPath={(absPath) => setViewerTarget({ type: "path", path: absPath })}
+        onClose={() => setViewerTarget(null)}
         onToast={showToast}
       />
 

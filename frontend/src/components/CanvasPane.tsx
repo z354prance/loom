@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { Task } from "../types";
+import type { SessionArtifact, Task } from "../types";
 
 interface Props {
   open: boolean;
   taskId: string | null;
   canvasJson: string;
   previewUrl: string;
+  artifacts?: SessionArtifact[];
+  initialTab?: "preview" | "artifacts" | "files" | "git";
+  onOpenArtifact?: (artifact: SessionArtifact) => void;
   onPreviewChanged: (updatedTask: Task) => void;
   onClose: () => void;
   onToast: (msg: string) => void;
@@ -21,8 +24,19 @@ interface GitSummary {
   diff: string;
 }
 
-export function CanvasPane({ open, taskId, canvasJson, previewUrl, onPreviewChanged, onClose, onToast }: Props) {
-  const [tab, setTab] = useState<"preview" | "files" | "git">("preview");
+export function CanvasPane({
+  open,
+  taskId,
+  canvasJson,
+  previewUrl,
+  artifacts = [],
+  initialTab,
+  onOpenArtifact,
+  onPreviewChanged,
+  onClose,
+  onToast
+}: Props) {
+  const [tab, setTab] = useState<"preview" | "artifacts" | "files" | "git">(initialTab || "preview");
   const [fullscreen, setFullscreen] = useState(false);
   const [files, setFiles] = useState<{ path: string; size: number }[]>([]);
   const [selectedFile, setSelectedFile] = useState<{ path: string; content: string } | null>(null);
@@ -43,6 +57,10 @@ export function CanvasPane({ open, taskId, canvasJson, previewUrl, onPreviewChan
     setGit(null);
     setPreviewInput(previewUrl || "");
   }, [taskId, previewUrl]);
+
+  useEffect(() => {
+    if (open && initialTab) setTab(initialTab);
+  }, [open, initialTab]);
 
   useEffect(() => {
     if (!open || tab !== "files" || !taskId) return;
@@ -145,6 +163,14 @@ export function CanvasPane({ open, taskId, canvasJson, previewUrl, onPreviewChan
               {hasLivePreview ? "Live Preview" : "Preview"}
             </button>
             <button
+              onClick={() => setTab("artifacts")}
+              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors shrink-0 ${
+                tab === "artifacts" ? "bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+              }`}
+            >
+              Artifacts{artifacts.length > 0 ? ` (${artifacts.length})` : ""}
+            </button>
+            <button
               onClick={() => setTab("files")}
               className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
                 tab === "files" ? "bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]" : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
@@ -180,6 +206,38 @@ export function CanvasPane({ open, taskId, canvasJson, previewUrl, onPreviewChan
         </div>
 
         <div className="flex-1 overflow-y-auto p-3 text-xs flex flex-col min-h-0">
+          {tab === "artifacts" && (
+            <div className="space-y-2">
+              {artifacts.length === 0 ? (
+                <div className="p-4 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] text-xs">
+                  No artifacts handed off in this session yet.
+                </div>
+              ) : (
+                artifacts.map((a) => (
+                  <button
+                    key={a.id}
+                    type="button"
+                    onClick={() => onOpenArtifact?.(a)}
+                    className="w-full text-left p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-amber-500/50 transition-colors space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[var(--foreground)] truncate">{a.title}</span>
+                      <span className="px-1.5 py-0.5 rounded border border-[var(--border)] text-[10px] text-[var(--muted-foreground)] uppercase shrink-0">
+                        {a.viewer_kind}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[10px] text-[var(--muted-foreground)]">
+                      <span className="truncate font-mono">{a.source_path || a.content_type}</span>
+                      <span className="shrink-0 tabular-nums">
+                        {a.size_bytes < 1024 ? `${a.size_bytes} B` : `${(a.size_bytes / 1024).toFixed(1)} KB`}
+                      </span>
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+
           {tab === "preview" && (
             <div className="flex-1 flex flex-col gap-2.5 min-h-0">
               <form onSubmit={connectPreview} className="shrink-0 flex items-center gap-1.5">

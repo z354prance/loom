@@ -124,6 +124,23 @@ def init_db() -> None:
                 supports_cache INTEGER NOT NULL DEFAULT 0,
                 raw_json TEXT NOT NULL DEFAULT '{}'
             );
+
+            CREATE TABLE IF NOT EXISTS artifacts (
+                id TEXT PRIMARY KEY,
+                task_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                content_type TEXT NOT NULL,
+                viewer_kind TEXT NOT NULL,
+                source_path TEXT NOT NULL DEFAULT '',
+                stored_filename TEXT NOT NULL DEFAULT '',
+                size_bytes INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_artifacts_task_created
+                ON artifacts(task_id, created_at DESC);
             """
         )
         conn.execute("DROP TABLE IF EXISTS memories")

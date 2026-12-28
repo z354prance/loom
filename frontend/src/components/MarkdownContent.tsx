@@ -1,4 +1,4 @@
-import { memo, useState, type ReactNode } from "react";
+import { memo, useEffect, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import rehypeKatex from "rehype-katex";
@@ -84,33 +84,124 @@ function CodeBlock({ className, children }: { className?: string; children: Reac
   );
 }
 
-function transformHermesMedia(md: string): string {
-  const withHermes = md.replace(
-    /MEDIA:\/(?:opt\/data|Users\/[^/\s]+\/\.hermes|home\/[^/\s]+\/\.hermes)\/([^\s)'"`]+?\.(?:png|jpe?g|webp|gif|svg))/gi,
-    (_, relPath: string) => {
-      const encoded = relPath
-        .split("/")
-        .filter(Boolean)
-        .map((seg) => encodeURIComponent(seg))
-        .join("/");
-      return `\n\n![Hermes Image](/api/hermes-media/${encoded})\n\n`;
-    }
-  );
-  return withHermes.replace(
-    /MEDIA:\/(?:Users\/[^/\s]+\/Obsidian\/vault|home\/[^/\s]+\/Obsidian\/vault)\/([^\s)'"`]+?\.(?:png|jpe?g|webp|gif|svg))/gi,
-    (_, relPath: string) => {
-      const encoded = relPath
-        .split("/")
-        .filter(Boolean)
-        .map((seg) => encodeURIComponent(seg))
-        .join("/");
-      return `\n\n![Vault Image](/api/obsidian/media/${encoded})\n\n`;
-    }
+function InlineMediaImage({
+  absPath,
+  onOpenFile
+}: {
+  absPath: string;
+  onOpenFile?: (path: string) => void;
+}) {
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    let createdUrl: string | null = null;
+    setBlobUrl(null);
+    setError(null);
+
+    const url = `/api/fs/raw?path=${encodeURIComponent(absPath)}&inline_image=1`;
+    fetch(url, { credentials: "include" })
+      .then(async (res) => {
+        if (!res.ok) {
+          let detail = `HTTP ${res.status}`;
+          try {
+            const j = await res.json();
+            if (j?.detail) detail = String(j.detail);
+          } catch {}
+          throw new Error(detail);
+        }
+        const blob = await res.blob();
+        createdUrl = URL.createObjectURL(blob);
+        if (active) setBlobUrl(createdUrl);
+      })
+      .catch((err: any) => {
+        if (active) setError(err?.message || "Failed to load image");
+      });
+
+    return () => {
+      active = false;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [absPath]);
+
+  if (error) {
+    return (
+      <div className="my-2 px-3 py-2 border border-rose-500/40 bg-rose-500/10 text-xs text-rose-300 space-y-0.5">
+        <div className="font-semibold text-[11px]">image unavailable: {error}</div>
+        <div className="font-mono text-[10px] text-rose-300/80 break-all">{absPath}</div>
+      </div>
+    );
+  }
+
+  if (!blobUrl) {
+    return (
+      <div className="my-2 px-3 py-2 border border-[#1f1f1f] bg-[#070707] text-[11px] text-[#525252] font-mono">
+        loading image: {absPath}
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => onOpenFile?.(absPath)}
+      className="block my-2.5 text-left"
+      title={`Open ${absPath}`}
+    >
+      <img
+        src={blobUrl}
+        alt={absPath.split("/").pop() || "Image"}
+        loading="lazy"
+        className="rounded-xl border border-[var(--border)] max-h-[480px] w-auto object-contain bg-[var(--background)] hover:border-[var(--primary)]/50 transition-colors cursor-pointer"
+      />
+    </button>
   );
 }
 
-export const MarkdownContent = memo(function MarkdownContent({ content }: { content: string }) {
-  const rendered = transformHermesMedia(content);
+const ABS_PATH_RE = /(?<![A-Za-z0-9_/:])(\/(?:Users|home)\/[^\s"'`<>()[\],;]+)/g;
+
+function preprocessMarkdown(md: string, enableFileLinks: boolean): string {
+  // Split around fenced code blocks so we don't rewrite code snippets
+  const parts = md.split(/(```[\s\S]*?```)/g);
+  return parts
+    .map((part, idx) => {
+      if (idx % 2 === 1) return part;
+
+      // R1: Rewrite any MEDIA:<abs_path> marker into a custom inline media link token
+      let out = part.replace(
+        /MEDIA:(\/[^\s)'"`<>]+)/gi,
+        (_, absPath: string) => `\n\n[__loom_media__](#loom-media:${encodeURIComponent(absPath)})\n\n`
+      );
+
+      if (enableFileLinks) {
+        // R3: Auto-link bare /Users/... and /home/... paths outside existing markdown links or inline code
+        const segments = out.split(/(`[^`]*`|\[[^\]]*\]\([^)]*\))/g);
+        out = segments
+          .map((seg, sIdx) => {
+            if (sIdx % 2 === 1) return seg;
+            return seg.replace(ABS_PATH_RE, (match) => {
+              const cleaned = match.replace(/[.:!?]+$/, "");
+              const trailing = match.slice(cleaned.length);
+              return `[${cleaned}](#loom-file:${encodeURIComponent(cleaned)})${trailing}`;
+            });
+          })
+          .join("");
+      }
+
+      return out;
+    })
+    .join("");
+}
+
+export const MarkdownContent = memo(function MarkdownContent({
+  content,
+  onOpenFile
+}: {
+  content: string;
+  onOpenFile?: (absPath: string) => void;
+}) {
+  const rendered = preprocessMarkdown(content, Boolean(onOpenFile));
   return (
     <div className="loom-md text-sm leading-relaxed">
       <ReactMarkdown
@@ -125,6 +216,30 @@ export const MarkdownContent = memo(function MarkdownContent({ content }: { cont
               <div className="my-2.5 overflow-x-auto">
                 <table>{children}</table>
               </div>
+            );
+          },
+          a({ href, children }) {
+            if (href && href.startsWith("#loom-media:")) {
+              const absPath = decodeURIComponent(href.slice("#loom-media:".length));
+              return <InlineMediaImage absPath={absPath} onOpenFile={onOpenFile} />;
+            }
+            if (href && href.startsWith("#loom-file:") && onOpenFile) {
+              const absPath = decodeURIComponent(href.slice("#loom-file:".length));
+              return (
+                <button
+                  type="button"
+                  onClick={() => onOpenFile(absPath)}
+                  className="text-amber-300 underline decoration-amber-500/40 hover:decoration-amber-300 font-mono text-[0.92em] break-all text-left"
+                  title={`Open ${absPath} in Loom`}
+                >
+                  {children}
+                </button>
+              );
+            }
+            return (
+              <a href={href} target="_blank" rel="noreferrer">
+                {children}
+              </a>
             );
           },
           img({ src, alt }) {
@@ -144,6 +259,19 @@ export const MarkdownContent = memo(function MarkdownContent({ content }: { cont
             const isBlock = Boolean(className) || String(children).includes("\n");
             if (isBlock) {
               return <CodeBlock className={className}>{children}</CodeBlock>;
+            }
+            const rawText = String(children).trim();
+            if (onOpenFile && /^\/(?:Users|home)\/\S+$/.test(rawText)) {
+              return (
+                <button
+                  type="button"
+                  onClick={() => onOpenFile(rawText)}
+                  className="px-1.5 py-0.5 rounded bg-[var(--secondary)] font-mono text-xs text-amber-300 underline decoration-amber-500/40 hover:decoration-amber-300 break-all"
+                  title={`Open ${rawText} in Loom`}
+                >
+                  {rawText}
+                </button>
+              );
             }
             return (
               <code
