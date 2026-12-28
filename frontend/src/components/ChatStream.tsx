@@ -86,6 +86,7 @@ export function ChatStream({
   const [editingText, setEditingText] = useState("");
   const [retryMsgId, setRetryMsgId] = useState<string | null>(null);
   const [retryModel, setRetryModel] = useState("");
+  const [liveThinkingOpen, setLiveThinkingOpen] = useState(false);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
   const [justOpened, setJustOpened] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
@@ -605,6 +606,24 @@ export function ChatStream({
                     </div>
                   ))}
                 </div>
+              </div>
+            )}
+
+            {streamingThinking && (
+              <div className="pl-1 text-xs text-[#a3a3a3]">
+                <button
+                  type="button"
+                  onClick={() => setLiveThinkingOpen((v) => !v)}
+                  className="text-[#737373] hover:text-[#e5e5e5] transition-colors flex items-center gap-1"
+                >
+                  <span>{liveThinkingOpen ? "▾" : "▸"}</span>
+                  <span>Thinking ~{approxTokens(streamingThinking)} tokens</span>
+                </button>
+                {liveThinkingOpen && (
+                  <pre className="mt-1 p-2.5 border border-[#1f1f1f] bg-[#070707] text-[11px] text-[#a3a3a3] whitespace-pre-wrap break-words max-h-48 overflow-y-auto leading-relaxed font-mono">
+                    {streamingThinking}
+                  </pre>
+                )}
               </div>
             )}
 
