@@ -436,6 +436,8 @@ async def run_turn_stream(
         elif ev_type == "delta":
             content_parts.append(ev.get("content", ""))
             yield {"type": "delta", "content": ev.get("content", "")}
+        elif ev_type in ("approval_request", "approval_responded"):
+            yield ev
         elif ev_type == "done":
             done_ev = ev
 

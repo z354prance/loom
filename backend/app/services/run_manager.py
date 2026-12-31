@@ -19,6 +19,7 @@ class ActiveRun:
     subscribers: set[asyncio.Queue[dict[str, Any] | None]] = field(default_factory=set)
     finished: bool = False
     cancelled: bool = False
+    pending_approval: dict[str, Any] | None = None
     task: asyncio.Task[None] | None = None
 
 
@@ -60,6 +61,10 @@ async def _runner(
         ):
             if ev.get("type") == "delta" and len(preview) < 280:
                 preview += str(ev.get("content") or "")
+            elif ev.get("type") == "approval_request":
+                run.pending_approval = ev
+            elif ev.get("type") == "approval_responded":
+                run.pending_approval = None
             _broadcast(run, ev)
     except asyncio.CancelledError:
         run.cancelled = True
@@ -67,6 +72,7 @@ async def _runner(
     except Exception as exc:
         _broadcast(run, {"type": "error", "message": str(exc)})
     finally:
+        run.pending_approval = None
         run.finished = True
         _broadcast(run, None)
         if not run.cancelled:
@@ -124,6 +130,24 @@ def stop_run(task_id: str) -> bool:
     run.cancelled = True
     run.task.cancel()
     return True
+
+
+def notify_approval_responded(task_id: str, result: dict[str, Any]) -> None:
+    """Clear pending approval and notify SSE subscribers."""
+    run = _runs.get(task_id)
+    if not run or run.finished:
+        return
+    run.pending_approval = None
+    _broadcast(
+        run,
+        {
+            "type": "approval_responded",
+            "run_id": str(result.get("run_id") or ""),
+            "request_id": str(result.get("request_id") or ""),
+            "choice": str(result.get("choice") or ""),
+            "resolved": bool(result.get("resolved", True)),
+        },
+    )
 
 
 async def subscribe(run: ActiveRun) -> AsyncIterator[dict[str, Any]]:

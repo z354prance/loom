@@ -16,6 +16,7 @@ from .. import auth
 from ..config import DEFAULT_HERMES_URL, MEDIA_DIR, PROJECTS_DIR, WORKSPACES_DIR
 from ..db import get_all_settings, get_db
 from ..services import agent, file_policy, run_manager
+from ..providers import hermes
 from ..tools import workspace
 
 router = APIRouter(prefix="/api", tags=["chat"])
@@ -50,6 +51,13 @@ class SendMessagePayload(BaseModel):
 
 class EditMessagePayload(BaseModel):
     prompt: str
+
+
+class ApprovalResponsePayload(BaseModel):
+    run_id: str
+    request_id: str
+    execution_generation: int | str
+    choice: str
 
 
 def _undo_from_rowid(conn, task_id: str, min_rowid: int) -> None:
@@ -598,6 +606,30 @@ async def stop_task_stream(task_id: str, user: dict = Depends(auth.get_current_u
         raise HTTPException(status_code=404, detail="Task not found")
     stopped = run_manager.stop_run(task_id)
     return {"ok": True, "stopped": stopped}
+
+
+@router.post("/tasks/{task_id}/approval")
+async def respond_to_approval(
+    task_id: str,
+    payload: ApprovalResponsePayload,
+    user: dict = Depends(auth.get_current_user),
+):
+    """Answer a pending Hermes approval prompt verbatim. Strictly requires authenticated Loom session."""
+    with get_db() as conn:
+        task = conn.execute(
+            "SELECT id FROM tasks WHERE id = ? AND user_id = ?", (task_id, user["id"])
+        ).fetchone()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    result = await hermes.submit_approval(
+        run_id=payload.run_id,
+        request_id=payload.request_id,
+        execution_generation=payload.execution_generation,
+        choice=payload.choice,
+    )
+    run_manager.notify_approval_responded(task_id, result)
+    return result
 
 
 @router.post("/tasks/{task_id}/upload")

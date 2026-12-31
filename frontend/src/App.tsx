@@ -12,7 +12,7 @@ import { ProjectMemoryModal } from "./components/ProjectMemoryModal";
 import { SettingsModal, type SettingsTab } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { TopHud } from "./components/TopHud";
-import type { Attachment, LiveToolCall, Message, Project, SessionArtifact, SystemStatus, Task } from "./types";
+import type { Attachment, LiveToolCall, Message, PendingApproval, Project, SessionArtifact, SystemStatus, Task } from "./types";
 
 export default function App() {
   const [authState, setAuthState] = useState<{ checked: boolean; needsSetup: boolean; authenticated: boolean; role: string }>({
@@ -38,6 +38,8 @@ export default function App() {
   const [streamingTools, setStreamingTools] = useState<LiveToolCall[]>([]);
   const [streamingModel, setStreamingModel] = useState("");
   const [streamingStatus, setStreamingStatus] = useState("");
+  const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(null);
+  const [approvalBusy, setApprovalBusy] = useState(false);
 
   const [sidebarOpen, setSidebarOpen] = useState(window.innerWidth >= 768);
   const [canvasOpen, setCanvasOpen] = useState(false);
@@ -184,6 +186,22 @@ export default function App() {
           } else if (ev.type === "delta") {
             deltaBufRef.current += ev.content || "";
             scheduleFlush();
+          } else if (ev.type === "approval_request") {
+            setPendingApproval({
+              run_id: String(ev.run_id || ""),
+              request_id: String(ev.request_id || ""),
+              execution_generation: ev.execution_generation,
+              command: String(ev.command || ""),
+              description: String(ev.description || "Approval required."),
+              choices: Array.isArray(ev.choices) && ev.choices.length > 0 ? ev.choices : ["once", "session", "always", "deny"],
+              timeout_s: typeof ev.timeout_s === "number" ? ev.timeout_s : undefined,
+              expires_at: typeof ev.expires_at === "string" ? ev.expires_at : undefined
+            });
+            setStreamingStatus("waiting for approval…");
+            triggerReaction("surprised", "approval needed!", 4000);
+          } else if (ev.type === "approval_responded") {
+            setPendingApproval(null);
+            setStreamingStatus("continuing…");
           } else if (ev.type === "error") {
             showToast(ev.message || "Stream error");
             triggerReaction("oops", "wand misfired", 3000);
@@ -214,6 +232,7 @@ export default function App() {
           } catch {}
         }
         setSending(false);
+        setPendingApproval(null);
         setStreamingText("");
         setStreamingThinking("");
         setStreamingTools([]);
@@ -246,6 +265,7 @@ export default function App() {
           displayedLenRef.current = 0;
           thinkingBufRef.current = "";
           setSending(false);
+          setPendingApproval(null);
           setStreamingText("");
           setStreamingThinking("");
           setStreamingTools([]);
@@ -350,6 +370,39 @@ export default function App() {
   const handleOpenFile = useCallback((absPath: string) => {
     setViewerTarget({ type: "path", path: absPath });
   }, []);
+
+  const handleRespondApproval = useCallback(
+    async (choice: string) => {
+      if (!activeTaskId || !pendingApproval) return;
+      setApprovalBusy(true);
+      try {
+        await api.respondApproval(activeTaskId, {
+          run_id: pendingApproval.run_id,
+          request_id: pendingApproval.request_id,
+          execution_generation: pendingApproval.execution_generation,
+          choice
+        });
+        setPendingApproval(null);
+        showToast(choice === "deny" ? "Approval denied" : `Approved (${choice})`);
+      } catch (err: any) {
+        const msg = String(err?.message || "Approval failed");
+        if (/expired|409/i.test(msg)) {
+          setPendingApproval(null);
+          showToast("This prompt expired");
+        } else {
+          showToast(msg);
+        }
+      } finally {
+        setApprovalBusy(false);
+      }
+    },
+    [activeTaskId, pendingApproval, showToast]
+  );
+
+  const handleDismissApproval = useCallback(() => {
+    // Fail closed: dismissing always denies
+    handleRespondApproval("deny");
+  }, [handleRespondApproval]);
 
   const handleToggleNotify = useCallback(() => {
     if (typeof window === "undefined" || !("Notification" in window)) {
@@ -903,6 +956,10 @@ export default function App() {
             onEditMessage={handleEditMessage}
             onRegenerate={handleRegenerate}
             onFork={handleForkMessage}
+            pendingApproval={pendingApproval}
+            approvalBusy={approvalBusy}
+            onRespondApproval={handleRespondApproval}
+            onDismissApproval={handleDismissApproval}
           />
 
           {activeTask && activeTask.total_cost_usd >= softCap && !dismissedCaps[activeTask.id] && (

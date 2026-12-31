@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { LiveToolCall, Message, Project, ToolLog } from "../types";
+import type { LiveToolCall, Message, PendingApproval, Project, ToolLog } from "../types";
 import { HermesMascot, type MascotMood } from "./HermesMascot";
 import { MarkdownContent } from "./MarkdownContent";
 
@@ -59,6 +59,10 @@ interface Props {
   onEditMessage?: (msgId: string, prompt: string) => void;
   onRegenerate?: (msgId: string) => void;
   onFork?: (msgId: string) => void;
+  pendingApproval?: PendingApproval | null;
+  approvalBusy?: boolean;
+  onRespondApproval?: (choice: string) => void;
+  onDismissApproval?: () => void;
 }
 
 function approxTokens(text: string): number {
@@ -96,7 +100,11 @@ export function ChatStream({
   onOpenFile,
   onEditMessage,
   onRegenerate,
-  onFork
+  onFork,
+  pendingApproval = null,
+  approvalBusy = false,
+  onRespondApproval,
+  onDismissApproval
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastUserMsgRef = useRef<HTMLDivElement>(null);
@@ -611,6 +619,60 @@ export function ChatStream({
                     {streamingThinking}
                   </pre>
                 )}
+              </div>
+            )}
+
+            {pendingApproval && onRespondApproval && (
+              <div
+                role="alertdialog"
+                aria-label="Hermes approval required"
+                className="p-3.5 border border-amber-500/60 bg-amber-500/[0.08] space-y-2.5 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-amber-300 tracking-wide uppercase">
+                    Approval Required
+                  </span>
+                  {onDismissApproval && (
+                    <button
+                      type="button"
+                      disabled={approvalBusy}
+                      aria-label="Dismiss and deny approval request"
+                      onClick={onDismissApproval}
+                      className="text-[#9ca3af] hover:text-rose-300 disabled:opacity-40"
+                    >
+                      [dismiss / deny]
+                    </button>
+                  )}
+                </div>
+                <div className="text-[#e5e5e5] leading-relaxed">
+                  {pendingApproval.description}
+                </div>
+                {pendingApproval.command && (
+                  <pre className="p-2.5 border border-[#2a2a2a] bg-[#050505] font-mono text-xs text-amber-200 whitespace-pre-wrap break-all">
+                    {pendingApproval.command}
+                  </pre>
+                )}
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  {pendingApproval.choices.map((choice) => {
+                    const isDeny = choice.toLowerCase() === "deny";
+                    return (
+                      <button
+                        key={choice}
+                        type="button"
+                        disabled={approvalBusy}
+                        aria-label={`Respond ${choice} to approval prompt`}
+                        onClick={() => onRespondApproval(choice)}
+                        className={`px-2.5 py-1 border font-semibold transition-colors disabled:opacity-40 ${
+                          isDeny
+                            ? "border-rose-500/60 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
+                            : "border-amber-500/60 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                        }`}
+                      >
+                        [{choice}]
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
 

@@ -75,6 +75,7 @@ export interface SystemStatus {
     latency_ms: number | null;
     models: string[];
     default_model: string;
+    approvals_supported?: boolean;
     error?: string;
   };
   m4_mini: {
@@ -205,4 +206,15 @@ export interface SessionArtifact {
   raw_url: string;
   name?: string;
   text?: string | null;
+}
+
+export interface PendingApproval {
+  run_id: string;
+  request_id: string;
+  execution_generation: number | string;
+  command: string;
+  description: string;
+  choices: string[];
+  timeout_s?: number;
+  expires_at?: string;
 }

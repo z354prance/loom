@@ -375,6 +375,79 @@ class ThinLoomSmokeTests(unittest.TestCase):
             200,
         )
 
+    def test_hermes_approval_routes_and_errors(self):
+        from app.providers import hermes as hermes_mod
+
+        # Unauthenticated approval call must return 401
+        unauth = TestClient(app)
+        self.assertEqual(
+            unauth.post(
+                "/api/tasks/nonexistent/approval",
+                json={"run_id": "r1", "request_id": "req1", "execution_generation": 1, "choice": "once"},
+            ).status_code,
+            401,
+        )
+
+        task_id = self.client.post("/api/tasks", json={"title": "Approval Test"}).json()["id"]
+        hermes_mod.clear_capabilities_cache()
+
+        caps_ok = {
+            "supported": True,
+            "runs_sse": True,
+            "run_events_template": "/v1/runs/{run_id}/events",
+            "run_approval_template": "/v1/runs/{run_id}/approval",
+            "tool_progress_events": True,
+        }
+        seen_payloads = []
+
+        class _FakeResp:
+            def __init__(self, status_code, body):
+                self.status_code = status_code
+                self._body = body
+            def json(self):
+                return self._body
+
+        class _FakeClient:
+            next_resp = _FakeResp(200, {"run_id": "run-1", "request_id": "req-1", "choice": "once", "resolved": True})
+            def __init__(self, *a, **kw): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *a): return False
+            async def post(self, url, headers=None, json=None):
+                seen_payloads.append((url, json))
+                return self.next_resp
+
+        with (
+            patch("app.providers.hermes.fetch_capabilities", new=AsyncMock(return_value=caps_ok)),
+            patch("app.providers.hermes.httpx.AsyncClient", _FakeClient),
+        ):
+            r = self.client.post(
+                f"/api/tasks/{task_id}/approval",
+                json={"run_id": "run-1", "request_id": "req-1", "execution_generation": 7, "choice": "once"},
+            )
+            self.assertEqual(r.status_code, 200)
+            self.assertTrue(r.json()["resolved"])
+            self.assertEqual(
+                seen_payloads[-1][1],
+                {"request_id": "req-1", "execution_generation": 7, "choice": "once"},
+            )
+
+            # 409 maps to friendly expired message
+            _FakeClient.next_resp = _FakeResp(409, {"error": "approval_not_pending"})
+            r409 = self.client.post(
+                f"/api/tasks/{task_id}/approval",
+                json={"run_id": "run-1", "request_id": "stale", "execution_generation": 1, "choice": "once"},
+            )
+            self.assertEqual(r409.status_code, 409)
+            self.assertIn("expired", r409.json()["detail"].lower())
+
+            # 400 maps to 400
+            _FakeClient.next_resp = _FakeResp(400, {"error": {"message": "invalid_approval_choice"}})
+            r400 = self.client.post(
+                f"/api/tasks/{task_id}/approval",
+                json={"run_id": "run-1", "request_id": "req-1", "execution_generation": 7, "choice": "bogus"},
+            )
+            self.assertEqual(r400.status_code, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

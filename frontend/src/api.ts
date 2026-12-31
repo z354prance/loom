@@ -207,6 +207,19 @@ export const api = {
     req<{ ok: boolean; stopped: boolean }>(`/api/tasks/${taskId}/stop`, {
       method: "POST"
     }),
+  respondApproval: (
+    taskId: string,
+    payload: {
+      run_id: string;
+      request_id: string;
+      execution_generation: number | string;
+      choice: string;
+    }
+  ) =>
+    req<{ run_id: string; request_id: string; choice: string; resolved: boolean }>(
+      `/api/tasks/${taskId}/approval`,
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
   uploadFile: (taskId: string, file: File) => {
     const fd = new FormData();
     fd.append("file", file);
