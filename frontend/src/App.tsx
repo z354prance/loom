@@ -195,7 +195,8 @@ export default function App() {
               description: String(ev.description || "Approval required."),
               choices: Array.isArray(ev.choices) && ev.choices.length > 0 ? ev.choices : ["once", "session", "always", "deny"],
               timeout_s: typeof ev.timeout_s === "number" ? ev.timeout_s : undefined,
-              expires_at: typeof ev.expires_at === "string" ? ev.expires_at : undefined
+              expires_at: typeof ev.expires_at === "string" ? ev.expires_at : undefined,
+              deadline_at: typeof ev.deadline_at === "number" ? ev.deadline_at : undefined
             });
             setStreamingStatus("waiting for approval…");
             triggerReaction("surprised", "approval needed!", 4000);

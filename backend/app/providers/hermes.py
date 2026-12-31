@@ -123,9 +123,13 @@ def _extract_approval_request(chunk: dict[str, Any], fallback_run_id: str = "") 
     ).strip()
     request_id = str(
         data.get("request_id")
+        or data.get("prompt_id")
         or approval_obj.get("request_id")
+        or approval_obj.get("prompt_id")
         or run_env.get("request_id")
+        or run_env.get("prompt_id")
         or chunk.get("request_id")
+        or chunk.get("prompt_id")
         or ""
     ).strip()
     exec_gen = run_env.get("execution_generation")
@@ -160,6 +164,7 @@ def _extract_approval_request(chunk: dict[str, Any], fallback_run_id: str = "") 
     )
     timeout_s = data.get("timeout_s") or approval_obj.get("timeout_s") or chunk.get("timeout_s")
     expires_at = data.get("expires_at") or approval_obj.get("expires_at") or chunk.get("expires_at")
+    deadline_at = data.get("deadline_at") or approval_obj.get("deadline_at") or chunk.get("deadline_at")
 
     out: dict[str, Any] = {
         "type": "approval_request",
@@ -174,6 +179,11 @@ def _extract_approval_request(chunk: dict[str, Any], fallback_run_id: str = "") 
         out["timeout_s"] = timeout_s
     if expires_at:
         out["expires_at"] = str(expires_at)
+    if deadline_at is not None:
+        try:
+            out["deadline_at"] = float(deadline_at)
+        except (TypeError, ValueError):
+            pass
     return out
 
 
@@ -516,12 +526,9 @@ async def runs_stream(
         yield {"type": "route", "model": chosen_model}
 
         events_url = _resolve_endpoint_url(base, ev_template, run_id)
+        ev_headers = {**_headers(api_key, session_id or None), "Accept": "text/event-stream"}
         current_event = ""
-        async with client.stream(
-            "GET",
-            events_url,
-            headers={"Authorization": f"Bearer {api_key}"} if api_key else {},
-        ) as resp:
+        async with client.stream("GET", events_url, headers=ev_headers) as resp:
             if resp.status_code >= 400:
                 detail = (await resp.aread()).decode("utf-8", errors="replace")[:300]
                 raise RuntimeError(f"Hermes run events HTTP {resp.status_code}: {detail}")
@@ -555,7 +562,11 @@ async def runs_stream(
                         yield req_ev
                     continue
 
-                if ev_type in ("approval.responded", "approval.resolved", "approval.expired") or chunk.get("type") in ("approval.responded", "approval.resolved", "approval.expired"):
+                if (
+                    ev_type in ("approval.responded", "approval.resolved", "approval.expired", "approval.settled")
+                    or chunk.get("type") in ("approval.responded", "approval.resolved", "approval.expired", "approval.settled")
+                    or chunk.get("event") in ("approval.responded", "approval.resolved", "approval.expired", "approval.settled")
+                ):
                     yield _extract_approval_responded(chunk, fallback_run_id=run_id)
                     continue
 
@@ -634,6 +645,28 @@ async def runs_stream(
                         yield {"type": "delta", "content": final_out}
                     break
 
+        if not content_parts:
+            try:
+                status_resp = await client.get(f"{base}/runs/{quote(run_id, safe='')}", headers=_headers(api_key))
+                if status_resp.status_code == 200:
+                    sdata = status_resp.json()
+                    if isinstance(sdata, dict):
+                        if sdata.get("model"):
+                            actual_model = str(sdata["model"])
+                        if isinstance(sdata.get("usage"), dict) and not usage:
+                            usage = sdata["usage"]
+                        fallback_txt = (
+                            sdata.get("output_text")
+                            or sdata.get("output")
+                            or sdata.get("result")
+                            or sdata.get("content")
+                        )
+                        if isinstance(fallback_txt, str) and fallback_txt.strip():
+                            content_parts.append(fallback_txt)
+                            yield {"type": "delta", "content": fallback_txt}
+            except Exception:
+                pass
+
     tool_logs: list[dict[str, Any]] = []
     for cid in tool_order:
         entry = tool_map[cid]
@@ -679,7 +712,7 @@ async def responses_stream(
 ) -> AsyncIterator[dict[str, Any]]:
     """Probe /v1/capabilities: use /v1/runs + SSE when approvals supported, else /v1/responses."""
     caps = await fetch_capabilities()
-    if os.getenv("LOOM_USE_HERMES_RUNS_API", "") == "1" and caps.get("supported") and caps.get("runs_sse"):
+    if os.getenv("LOOM_USE_HERMES_RUNS_API", "1") != "0" and caps.get("supported") and caps.get("runs_sse"):
         need_fallback = False
         async for ev in runs_stream(
             input_content=input_content,
@@ -767,7 +800,7 @@ async def responses_stream(
                             yield req_ev
                         continue
 
-                    if ev_type in ("approval.responded", "approval.resolved", "approval.expired"):
+                    if ev_type in ("approval.responded", "approval.resolved", "approval.expired", "approval.settled"):
                         yield _extract_approval_responded(chunk)
                         continue
 

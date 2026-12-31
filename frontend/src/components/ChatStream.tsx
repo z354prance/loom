@@ -119,7 +119,15 @@ export function ChatStream({
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState("");
   const [liveThinkingOpen, setLiveThinkingOpen] = useState(false);
+  const [approvalNowS, setApprovalNowS] = useState(() => Date.now() / 1000);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
+
+  useEffect(() => {
+    if (!pendingApproval?.deadline_at) return;
+    setApprovalNowS(Date.now() / 1000);
+    const id = window.setInterval(() => setApprovalNowS(Date.now() / 1000), 1000);
+    return () => window.clearInterval(id);
+  }, [pendingApproval?.deadline_at, pendingApproval?.request_id]);
   const [justOpened, setJustOpened] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
   const hasTts = typeof window !== "undefined" && "speechSynthesis" in window;
@@ -629,9 +637,19 @@ export function ChatStream({
                 className="p-3.5 border border-amber-500/60 bg-amber-500/[0.08] space-y-2.5 text-xs"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-amber-300 tracking-wide uppercase">
-                    Approval Required
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-amber-300 tracking-wide uppercase">
+                      Approval Required
+                    </span>
+                    {pendingApproval.deadline_at && (() => {
+                      const left = Math.max(0, Math.ceil(pendingApproval.deadline_at - approvalNowS));
+                      return (
+                        <span className={`tabular-nums text-[11px] ${left <= 10 ? "text-rose-300" : "text-[#9ca3af]"}`}>
+                          {left > 0 ? `${left}s left` : "expired"}
+                        </span>
+                      );
+                    })()}
+                  </div>
                   {onDismissApproval && (
                     <button
                       type="button"

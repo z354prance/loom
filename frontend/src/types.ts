@@ -217,4 +217,5 @@ export interface PendingApproval {
   choices: string[];
   timeout_s?: number;
   expires_at?: string;
+  deadline_at?: number;
 }

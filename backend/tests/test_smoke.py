@@ -478,6 +478,28 @@ class ThinLoomSmokeTests(unittest.TestCase):
         self.assertEqual(parsed["run_events_template"], "/v1/runs/{run_id}/events")
         self.assertEqual(parsed["run_approval_template"], "/v1/runs/{run_id}/approval")
 
+        # Verify live Lane B approval.request payload with prompt_id & deadline_at
+        live_ev = {
+            "event": "approval.request",
+            "kind": "approval",
+            "run_id": "run_fe40416c218749a09e9fb1e13083ae72",
+            "prompt_id": "b784c488de57498d850253204a21565f",
+            "execution_generation": 1,
+            "command": "<write to SOUL.md>",
+            "description": "Write to protected agent-instruction file(s): SOUL.md.",
+            "choices": ["once", "deny"],
+            "created_at": 1798678064.062778,
+            "deadline_at": 1798678124.062778,
+            "seq": 3,
+        }
+        extracted = hermes_mod._extract_approval_request(live_ev)
+        self.assertIsNotNone(extracted)
+        self.assertEqual(extracted["run_id"], "run_fe40416c218749a09e9fb1e13083ae72")
+        self.assertEqual(extracted["request_id"], "b784c488de57498d850253204a21565f")
+        self.assertEqual(extracted["execution_generation"], 1)
+        self.assertEqual(extracted["choices"], ["once", "deny"])
+        self.assertAlmostEqual(extracted["deadline_at"], 1798678124.062778, places=3)
+
 
 if __name__ == "__main__":
     unittest.main()
