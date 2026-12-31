@@ -448,6 +448,36 @@ class ThinLoomSmokeTests(unittest.TestCase):
             )
             self.assertEqual(r400.status_code, 400)
 
+        # Verify dict-shaped /v1/capabilities endpoints parse cleanly
+        import asyncio
+        hermes_mod.clear_capabilities_cache()
+        caps_body = {
+            "features": {
+                "approval_events": True,
+                "run_approval_response": True,
+                "run_events_sse": True,
+                "tool_progress_events": True,
+            },
+            "endpoints": {
+                "run_events": {"method": "GET", "path": "/v1/runs/{run_id}/events"},
+                "run_approval": {"method": "POST", "path": "/v1/runs/{run_id}/approval"},
+            },
+        }
+
+        class _FakeGetClient:
+            def __init__(self, *a, **kw): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *a): return False
+            async def get(self, url, headers=None):
+                return _FakeResp(200, caps_body)
+
+        with patch("app.providers.hermes.httpx.AsyncClient", _FakeGetClient):
+            parsed = asyncio.run(hermes_mod.fetch_capabilities(force=True))
+        self.assertTrue(parsed["supported"])
+        self.assertTrue(parsed["runs_sse"])
+        self.assertEqual(parsed["run_events_template"], "/v1/runs/{run_id}/events")
+        self.assertEqual(parsed["run_approval_template"], "/v1/runs/{run_id}/approval")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -45,6 +45,16 @@ def _read_flag(data: dict[str, Any], key: str) -> bool:
     return False
 
 
+def _extract_endpoint_path(endpoints: dict[str, Any], key: str) -> str:
+    """Extract endpoint path from either a string or Hermes's {'method': ..., 'path': ...} object."""
+    val = endpoints.get(key)
+    if isinstance(val, dict):
+        return str(val.get("path") or "").strip()
+    if isinstance(val, str):
+        return val.strip()
+    return ""
+
+
 async def fetch_capabilities(force: bool = False) -> dict[str, Any]:
     """Probe GET {base}/capabilities and return normalized feature flags & endpoint templates."""
     settings = get_all_settings()
@@ -76,8 +86,8 @@ async def fetch_capabilities(force: bool = False) -> dict[str, Any]:
                 return default_caps
 
             endpoints = data.get("endpoints") if isinstance(data.get("endpoints"), dict) else {}
-            run_approval_tpl = str(endpoints.get("run_approval") or "").strip()
-            run_events_tpl = str(endpoints.get("run_events") or "").strip()
+            run_approval_tpl = _extract_endpoint_path(endpoints, "run_approval")
+            run_events_tpl = _extract_endpoint_path(endpoints, "run_events")
             approval_events = _read_flag(data, "approval_events")
             run_approval_response = _read_flag(data, "run_approval_response")
             runs_sse = _read_flag(data, "run_events_sse") and bool(run_events_tpl)
@@ -249,6 +259,7 @@ def _headers(api_key: str, session_id: str | None = None) -> dict[str, str]:
         headers["Authorization"] = f"Bearer {api_key}"
     if session_id:
         headers["X-Session-Id"] = f"loom-{session_id}"
+        headers["X-Hermes-Session-Id"] = f"loom-{session_id}"
     return headers
 
 
