@@ -1,6 +1,7 @@
 """Thin OpenAI-compatible SSE client for Hermes Agent (:8642/v1)."""
 
 import json
+import os
 import time
 from collections.abc import AsyncIterator
 from typing import Any
@@ -485,7 +486,7 @@ async def runs_stream(
             headers=_headers(api_key, session_id or None),
             json=run_payload,
         )
-        if start_resp.status_code in (404, 405):
+        if start_resp.status_code in (400, 404, 405, 422):
             yield {"type": "_fallback_responses"}
             return
         if start_resp.status_code >= 400:
@@ -667,7 +668,7 @@ async def responses_stream(
 ) -> AsyncIterator[dict[str, Any]]:
     """Probe /v1/capabilities: use /v1/runs + SSE when approvals supported, else /v1/responses."""
     caps = await fetch_capabilities()
-    if caps.get("supported") and caps.get("runs_sse"):
+    if os.getenv("LOOM_USE_HERMES_RUNS_API", "") == "1" and caps.get("supported") and caps.get("runs_sse"):
         need_fallback = False
         async for ev in runs_stream(
             input_content=input_content,
