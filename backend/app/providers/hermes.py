@@ -484,6 +484,8 @@ async def runs_stream(
     thinking_parts: list[str] = []
     tool_map: dict[str, dict[str, Any]] = {}
     tool_order: list[str] = []
+    item_to_call_id: dict[str, str] = {}
+    arg_buffers: dict[str, str] = {}
     response_id = ""
     actual_model = ""
     usage: dict[str, Any] = {}
@@ -591,11 +593,34 @@ async def runs_stream(
                         yield {"type": "delta", "content": s}
                     continue
 
-                if ev_type in ("tool.start", "tool.started", "tool_progress", "response.output_item.added"):
+                if ev_type in ("tool.start", "tool.started", "tool.progress", "tool_progress", "response.output_item.added"):
                     item = data.get("item") if isinstance(data.get("item"), dict) else data
-                    call_id = str(item.get("call_id") or item.get("id") or f"call_{len(tool_order)}")
-                    name = str(item.get("name") or item.get("tool") or "tool").strip()
-                    args_preview = _format_tool_args(item.get("arguments") or item.get("args") or "")
+                    itype = item.get("type")
+                    if ev_type == "response.output_item.added" and itype and itype != "function_call":
+                        continue
+                    item_id = str(item.get("id") or "")
+                    call_id = str(item.get("call_id") or item_id or f"call_{len(tool_order)}")
+                    name = str(item.get("name") or item.get("tool") or item.get("tool_name") or "tool").strip()
+                    if item_id:
+                        item_to_call_id[item_id] = call_id
+                    raw_args = (
+                        item.get("arguments")
+                        or item.get("args")
+                        or item.get("preview")
+                        or item.get("summary")
+                        or item.get("input")
+                        or item.get("params")
+                        or item.get("command")
+                        or item.get("detail")
+                        or item.get("message")
+                        or data.get("preview")
+                        or data.get("summary")
+                        or data.get("command")
+                        or ""
+                    )
+                    if isinstance(raw_args, str) and raw_args:
+                        arg_buffers[call_id] = raw_args
+                    args_preview = _format_tool_args(raw_args)
                     if call_id not in tool_map:
                         tool_map[call_id] = {
                             "id": call_id,
@@ -610,7 +635,74 @@ async def runs_stream(
                     else:
                         if args_preview:
                             tool_map[call_id]["summary"] = args_preview
-                        yield {"type": "tool_update", "id": call_id, "name": name, "args": tool_map[call_id]["summary"]}
+                        yield {"type": "tool_update", "id": call_id, "name": tool_map[call_id]["name"], "args": tool_map[call_id]["summary"]}
+                    continue
+
+                if ev_type in ("response.function_call_arguments.delta", "response.function_call_arguments.done"):
+                    item_id = str(data.get("item_id") or chunk.get("item_id") or "")
+                    call_id = str(data.get("call_id") or chunk.get("call_id") or item_to_call_id.get(item_id) or item_id)
+                    if call_id and call_id in tool_map:
+                        if ev_type.endswith(".done") and data.get("arguments") is not None:
+                            arg_buffers[call_id] = str(data.get("arguments"))
+                        elif data.get("delta") or chunk.get("delta"):
+                            arg_buffers[call_id] = arg_buffers.get(call_id, "") + str(data.get("delta") or chunk.get("delta"))
+                        preview = _format_tool_args(arg_buffers.get(call_id, ""))
+                        if preview != tool_map[call_id]["summary"]:
+                            tool_map[call_id]["summary"] = preview
+                            yield {
+                                "type": "tool_update",
+                                "id": call_id,
+                                "name": tool_map[call_id]["name"],
+                                "args": preview,
+                            }
+                    continue
+
+                if ev_type == "response.output_item.done":
+                    item = data.get("item") if isinstance(data.get("item"), dict) else data
+                    if not isinstance(item, dict):
+                        continue
+                    itype = item.get("type")
+                    if itype == "function_call":
+                        item_id = str(item.get("id") or "")
+                        call_id = str(item.get("call_id") or item_to_call_id.get(item_id) or item_id)
+                        name = str(item.get("name") or (tool_map.get(call_id, {}).get("name")) or "tool").strip()
+                        if item_id and call_id:
+                            item_to_call_id[item_id] = call_id
+                        raw_args = item.get("arguments")
+                        if raw_args is not None and raw_args != "":
+                            arg_buffers[call_id] = str(raw_args) if not isinstance(raw_args, dict) else json.dumps(raw_args)
+                        preview = _format_tool_args(arg_buffers.get(call_id, ""))
+                        if call_id not in tool_map:
+                            tool_map[call_id] = {
+                                "id": call_id,
+                                "name": name,
+                                "summary": preview,
+                                "raw": "",
+                                "started_at": time.perf_counter(),
+                                "duration_s": None,
+                            }
+                            tool_order.append(call_id)
+                            yield {"type": "tool_start", "id": call_id, "name": name, "args": preview}
+                        else:
+                            if preview:
+                                tool_map[call_id]["summary"] = preview
+                            yield {"type": "tool_update", "id": call_id, "name": name, "args": tool_map[call_id]["summary"]}
+                    elif itype == "function_call_output":
+                        call_id = str(item.get("call_id") or item_to_call_id.get(str(item.get("id") or "")) or "")
+                        if call_id and call_id in tool_map:
+                            entry = tool_map[call_id]
+                            dur = round(max(0.0, time.perf_counter() - float(entry["started_at"])), 1)
+                            entry["duration_s"] = dur
+                            out_val = item.get("output")
+                            if out_val is not None:
+                                entry["raw"] = (str(out_val) if not isinstance(out_val, dict) else json.dumps(out_val))[:4000]
+                            yield {
+                                "type": "tool_done",
+                                "id": call_id,
+                                "name": entry["name"],
+                                "args": entry["summary"],
+                                "duration_s": dur,
+                            }
                     continue
 
                 if ev_type in ("tool.done", "tool.completed", "tool.finished", "tool.result"):
