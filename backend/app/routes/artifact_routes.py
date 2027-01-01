@@ -93,8 +93,72 @@ async def fs_meta(
     path: str = Query(...),
     user: dict = Depends(auth.get_current_user),
 ):
-    """R2: Validate path, sniff content type, and return viewer metadata (plus text preview for text/md/html)."""
-    resolved = file_policy.validate_path_strict(path)
+    """R2: Validate path, sniff content type, and return viewer metadata (or read-only directory listing)."""
+    resolved = file_policy.validate_path_strict(path, allow_dir=True)
+    if resolved.is_dir():
+        allowed_roots = file_policy.get_allowed_roots()
+        entries: list[dict[str, Any]] = []
+        try:
+            children = list(resolved.iterdir())
+        except PermissionError:
+            raise HTTPException(status_code=403, detail="Access refused: permission denied")
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"Could not list directory: {exc}")
+
+        for child in children:
+            name = child.name
+            if not name or name.startswith("."):
+                continue
+            if file_policy.is_credential_path(str(child)):
+                continue
+            try:
+                child_resolved = child.resolve(strict=True)
+            except OSError:
+                continue
+            if file_policy.is_credential_path(str(child_resolved)):
+                continue
+            if not any(child_resolved == root or root in child_resolved.parents for root in allowed_roots):
+                continue
+            try:
+                cst = child_resolved.stat()
+            except OSError:
+                continue
+            is_dir = child_resolved.is_dir()
+            entries.append(
+                {
+                    "name": name,
+                    "path": str(child_resolved),
+                    "is_dir": is_dir,
+                    "size_bytes": 0 if is_dir else cst.st_size,
+                    "modified_at": datetime.fromtimestamp(cst.st_mtime, tz=timezone.utc).isoformat(),
+                }
+            )
+
+        entries.sort(key=lambda e: (not e["is_dir"], e["name"].lower()))
+        truncated = len(entries) > 200
+        entries = entries[:200]
+
+        parent = resolved.parent
+        parent_path: str | None = None
+        if parent != resolved and any(parent == root or root in parent.parents for root in allowed_roots):
+            parent_path = str(parent)
+
+        st = resolved.stat()
+        logger.info("fs_meta dir path=%s entries=%d truncated=%s", resolved, len(entries), truncated)
+        return {
+            "path": str(resolved),
+            "name": resolved.name or str(resolved),
+            "content_type": "inode/directory",
+            "viewer_kind": "directory",
+            "size_bytes": 0,
+            "modified_at": datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).isoformat(),
+            "raw_url": "",
+            "text": None,
+            "parent_path": parent_path,
+            "entries": entries,
+            "truncated": truncated,
+        }
+
     data = await file_policy.read_file_bounded(resolved)
     content_type, viewer_kind = file_policy.sniff_content(data, resolved.name)
     st = resolved.stat()

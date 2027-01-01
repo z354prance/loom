@@ -326,6 +326,18 @@ class ThinLoomSmokeTests(unittest.TestCase):
                 self.assertEqual(resp.status_code, 403, msg=bad_name)
                 self.assertIn("credential", resp.json()["detail"].lower())
 
+            # Directory listing via /api/fs/meta filters out secrets & escapes; /api/fs/raw stays file-only
+            dmeta = self.client.get("/api/fs/meta", params={"path": str(root)})
+            self.assertEqual(dmeta.status_code, 200)
+            dj = dmeta.json()
+            self.assertEqual(dj["viewer_kind"], "directory")
+            names = [e["name"] for e in dj["entries"]]
+            self.assertIn("report.md", names)
+            self.assertNotIn(".env", names)
+            self.assertNotIn("api.key", names)
+            self.assertNotIn("escape.txt", names)
+            self.assertEqual(self.client.get("/api/fs/raw", params={"path": str(root)}).status_code, 400)
+
             # A7 + R4 + R7: HTML artifact handoff, sandbox CSP header, and newest-first list
             task_id = self.client.post("/api/tasks", json={"title": "Artifact Test"}).json()["id"]
             a1 = self.client.post(

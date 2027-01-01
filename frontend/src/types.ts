@@ -181,7 +181,15 @@ export interface HindsightMemoryItem {
   edited_at?: string;
 }
 
-export type ArtifactViewerKind = "markdown" | "text" | "image" | "pdf" | "html" | "download";
+export type ArtifactViewerKind = "markdown" | "text" | "image" | "pdf" | "html" | "download" | "directory";
+
+export interface FsDirEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  size_bytes: number;
+  modified_at?: string;
+}
 
 export interface FsFileMeta {
   path: string;
@@ -192,6 +200,9 @@ export interface FsFileMeta {
   modified_at?: string;
   raw_url: string;
   text?: string | null;
+  parent_path?: string | null;
+  entries?: FsDirEntry[];
+  truncated?: boolean;
 }
 
 export interface SessionArtifact {

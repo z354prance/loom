@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { ArtifactViewerKind, SessionArtifact } from "../types";
+import type { ArtifactViewerKind, FsDirEntry, SessionArtifact } from "../types";
 import { MarkdownContent } from "./MarkdownContent";
 
 export type ViewerTarget =
@@ -30,6 +30,9 @@ export function FileViewerModal({ target, onOpenPath, onClose, onToast }: Props)
   const [sizeBytes, setSizeBytes] = useState(0);
   const [rawUrl, setRawUrl] = useState("");
   const [text, setText] = useState<string | null>(null);
+  const [entries, setEntries] = useState<FsDirEntry[]>([]);
+  const [parentPath, setParentPath] = useState<string | null>(null);
+  const [truncated, setTruncated] = useState(false);
   const [showSource, setShowSource] = useState(false);
 
   useEffect(() => {
@@ -38,6 +41,9 @@ export function FileViewerModal({ target, onOpenPath, onClose, onToast }: Props)
     setLoading(true);
     setError("");
     setText(null);
+    setEntries([]);
+    setParentPath(null);
+    setTruncated(false);
     setShowSource(false);
 
     if (target.type === "path") {
@@ -54,6 +60,9 @@ export function FileViewerModal({ target, onOpenPath, onClose, onToast }: Props)
           setSizeBytes(meta.size_bytes);
           setRawUrl(meta.raw_url);
           setText(meta.text ?? null);
+          setEntries(meta.entries ?? []);
+          setParentPath(meta.parent_path ?? null);
+          setTruncated(Boolean(meta.truncated));
         })
         .catch((err: any) => {
           if (cancelled) return;
@@ -234,6 +243,47 @@ export function FileViewerModal({ target, onOpenPath, onClose, onToast }: Props)
             <pre className="p-4 text-xs font-mono text-[#e5e5e5] whitespace-pre-wrap break-words leading-relaxed">
               {text ?? ""}
             </pre>
+          )}
+
+          {!loading && !error && viewerKind === "directory" && (
+            <div className="divide-y divide-[#141414] text-xs font-mono">
+              {parentPath && (
+                <button
+                  type="button"
+                  onClick={() => onOpenPath(parentPath)}
+                  className="w-full text-left px-4 py-2.5 text-[#9ca3af] hover:bg-white/[0.04] hover:text-amber-300 flex items-center gap-2 transition-colors"
+                >
+                  <span>↑</span>
+                  <span>parent folder</span>
+                </button>
+              )}
+              {entries.length === 0 ? (
+                <div className="p-6 text-[#8a8a8a]">
+                  Folder is empty (or contains only hidden/restricted files).
+                </div>
+              ) : (
+                entries.map((e) => (
+                  <button
+                    key={e.path}
+                    type="button"
+                    onClick={() => onOpenPath(e.path)}
+                    className="w-full text-left px-4 py-2 hover:bg-white/[0.04] flex items-center justify-between gap-3 transition-colors"
+                  >
+                    <span className={`truncate min-w-0 ${e.is_dir ? "text-amber-300" : "text-[#e5e5e5]"}`}>
+                      {e.is_dir ? `${e.name}/` : e.name}
+                    </span>
+                    <span className="shrink-0 text-[11px] text-[#9ca3af] tabular-nums">
+                      {e.is_dir ? "[dir]" : formatBytes(e.size_bytes)}
+                    </span>
+                  </button>
+                ))
+              )}
+              {truncated && (
+                <div className="px-4 py-2 text-[11px] text-[#8a8a8a]">
+                  Showing first 200 entries.
+                </div>
+              )}
+            </div>
           )}
 
           {!loading && !error && viewerKind === "download" && (

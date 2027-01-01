@@ -75,7 +75,7 @@ def is_credential_path(path_str: str) -> bool:
     return False
 
 
-def validate_path_strict(raw_path: str) -> Path:
+def validate_path_strict(raw_path: str, allow_dir: bool = False) -> Path:
     """Validate an absolute path strictly read-only: reject .., credentials, symlink escapes, and oversized files."""
     if not raw_path or "\x00" in raw_path:
         raise HTTPException(status_code=400, detail="Invalid file path")
@@ -124,6 +124,9 @@ def validate_path_strict(raw_path: str) -> Path:
             status_code=403,
             detail="Access refused: path is outside Loom's allowed read-only roots",
         )
+
+    if allow_dir and resolved.is_dir():
+        return resolved
 
     if not resolved.is_file():
         raise HTTPException(status_code=400, detail="Path is not a regular file")
